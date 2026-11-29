@@ -1,5 +1,5 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js";
-import { BODIES, skyDirection } from "./universe.js?v=2";
+import { BODIES, skyDirection } from "./universe.js?v=3";
 
 const TAU = Math.PI * 2;
 const Z = new THREE.Vector3(0, 0, -1);

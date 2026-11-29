@@ -1,5 +1,5 @@
-import { BODIES, FLIGHT_SECONDS, GROUPS, HOME, crossedBody, discoveryScore, readFlight, saveFlight } from "./universe.js?v=2";
-import { createTiltControls } from "./tilt.js?v=1";
+import { BODIES, FLIGHT_SECONDS, GROUPS, HOME, crossedBody, discoveryScore, readFlight, saveFlight } from "./universe.js?v=3";
+import { createTiltControls } from "./tilt.js?v=2";
 
 const ACCESS_KEY = "miniGameAccess:space-exploration";
 const learningPath = sessionStorage.getItem("miniGameReturnUrl") || "learn.html";
@@ -13,12 +13,12 @@ if (sessionStorage.getItem(ACCESS_KEY) !== "1") {
     if (event.persisted) location.replace(learningUrl);
   });
   initialize().catch(() => {
-    document.getElementById("introText").textContent = "3Dの画面を開けませんでした。学習メニューから戻れるよ。";
+    document.getElementById("introText").textContent = "うちゅうの がめんを ひらけなかったよ。がくしゅうめにゅーに もどってね。";
   });
 }
 
 async function initialize() {
-  const { createScene } = await import("./scene.js?v=2");
+  const { createScene } = await import("./scene.js?v=3");
   const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
   ui.intro.querySelector("a").href = learningUrl;
   const view = createScene(ui.viewport);
@@ -50,8 +50,8 @@ async function initialize() {
   let timeShown, regionShown, beaconShown;
 
   if (saved.resumed) {
-    ui.introText.textContent = "前のフライトのつづきから、星を見つけよう。";
-    ui.launch.textContent = "つづきから発進";
+    ui.introText.textContent = "まえの たんけんの つづきから、ほしを みつけよう。";
+    ui.launch.textContent = "つづきから はっしん";
   }
   const tiltButtons = [ui.introTilt, ui.flightTilt];
   const tilt = createTiltControls((mode, message) => {
@@ -86,7 +86,7 @@ async function initialize() {
     for (const button of ui.destinations.querySelectorAll("button")) {
       const body = bodies.find(item => item.id === button.dataset.id);
       button.querySelector(".found").textContent = discovered.has(body.id) ? "✓" : "◇";
-      button.querySelector("small").textContent = body.id === target?.id ? "航行中" : discovered.has(body.id) ? "発見済み" : "未発見";
+      button.querySelector("small").textContent = body.id === target?.id ? "むかっているよ" : discovered.has(body.id) ? "はっけんずみ" : "まだ";
     }
     ui.closeMap.focus({ preventScroll: true });
   }
@@ -112,7 +112,7 @@ async function initialize() {
         target = body;
         setMap(false);
         ui.mapButton.focus({ preventScroll: true });
-        showNotice(body.name + "へ 自動操縦", performance.now());
+        showNotice(body.name + "へ じどうそうじゅう", performance.now());
       });
     }
   }
@@ -125,7 +125,7 @@ async function initialize() {
     tilt.recenter();
     toggleWarp(false);
     setMap(false);
-    showNotice("地球に戻ったよ", performance.now());
+    showNotice("ちきゅうに もどったよ", performance.now());
     record();
   }
 
@@ -208,7 +208,7 @@ async function initialize() {
     const steering = Math.abs(x) + Math.abs(y) > .06;
     if (steering && target) {
       target = null;
-      showNotice("手動操縦", performance.now());
+      showNotice("じぶんで そうじゅう", performance.now());
     }
     const sensor = tilt.read(delta);
     if (state === "flying" && !target && !drag && keys.size === 0 && ui.map.hidden) {
@@ -257,7 +257,7 @@ async function initialize() {
         discovered.add(body.id);
         points += body.points;
         ui.score.textContent = points;
-        showNotice(`${body.name}を発見！ +${body.points} pt`, now);
+        showNotice(`${body.name}を はっけん！ +${body.points} ぽいんと`, now);
         newlyFound = true;
       }
       if (target === body) {
@@ -274,7 +274,7 @@ async function initialize() {
             pitch = Math.asin(clamp(direction.y, .98));
           }
         }
-        if (!isNew && !newlyFound) showNotice(body.name + "に到着", now);
+        if (!isNew && !newlyFound) showNotice(body.name + "に とうちゃく", now);
       }
       if (body.solid && position.distanceTo(body.center) < body.radius + 1.6) {
         direction.copy(position).sub(body.center);
@@ -292,11 +292,11 @@ async function initialize() {
 
   function updateNavigation() {
     const distanceFromSun = position.length();
-    let region = "太陽系";
-    if (position.distanceTo(earth.center) < 33) region = "地球の近く";
-    else if (position.distanceTo(core.center) < 390) region = "天の川銀河の中心部";
-    else if (distanceFromSun > 1150) region = "天の川銀河";
-    else if (distanceFromSun > 650) region = "太陽系の外";
+    let region = "たいようけい";
+    if (position.distanceTo(earth.center) < 33) region = "ちきゅうの ちかく";
+    else if (position.distanceTo(core.center) < 390) region = "あまのがわぎんがの まんなか";
+    else if (distanceFromSun > 1150) region = "あまのがわぎんが";
+    else if (distanceFromSun > 650) region = "たいようけいの そと";
     if (regionShown !== region) {
       regionShown = region;
       ui.region.textContent = region;
@@ -314,7 +314,7 @@ async function initialize() {
     ui.beacon.hidden = !beacon;
     if (!beacon) return;
 
-    const name = (target ? "自動操縦 • " : "") + beacon.name;
+    const name = (target ? "じどう • " : "") + beacon.name;
     if (beaconShown !== name) {
       ui.beaconName.textContent = name;
       beaconShown = name;
@@ -343,10 +343,10 @@ async function initialize() {
     setMap(false);
     ui.controls.hidden = ui.reticle.hidden = ui.beacon.hidden = ui.discovery.hidden = true;
     updateTime(0);
-    ui.summary.textContent = `新しい発見 ${discovered.size - initialCount}件 ・ +${points - initialPoints} pt`;
+    ui.summary.textContent = `あたらしい はっけん ${discovered.size - initialCount}こ ・ +${points - initialPoints} ぽいんと`;
     if (!stored) {
-      ui.summaryTitle.textContent = "フライトおつかれさま";
-      ui.finish.querySelector(".saved").textContent = "このブラウザに探検の記録を保存できなかったよ。";
+      ui.summaryTitle.textContent = "たんけん おつかれさま";
+      ui.finish.querySelector(".saved").textContent = "こんかいの たんけんを きろくできなかったよ。";
     }
     ui.finish.hidden = false;
     ui.back.focus({ preventScroll: true });

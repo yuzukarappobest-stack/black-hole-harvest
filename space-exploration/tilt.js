@@ -74,42 +74,42 @@ export function createTiltControls(onChange) {
     if (state === "waiting") {
       window.clearTimeout(sensorTimeout);
       state = "on";
-      onChange(state, "傾き操作オン。今の持ち方が進む向きの基準だよ。");
+      onChange(state, "かたむきそうじゅうが はじまったよ。いまの もちかたで まっすぐ すすむよ。");
     }
   }
 
   async function toggle() {
     if (state === "requesting" || !available) return;
     if (state !== "off") {
-      stop("傾き操作オフ");
+      stop("かたむきそうじゅうを やめたよ");
       return;
     }
 
     const sensor = window.DeviceOrientationEvent;
     if (!window.isSecureContext || !sensor) {
-      stop("このブラウザでは傾き操作が使えないよ。画面をスライドして操縦してね。");
+      stop("かたむきそうじゅうが つかえないよ。がめんを なぞって そうじゅうしてね。");
       return;
     }
     state = "requesting";
-    onChange(state, "傾き操作の許可を確認中…");
+    onChange(state, "かたむきそうじゅうを つかっていいか たしかめているよ…");
     try {
       if (typeof sensor.requestPermission === "function" && await sensor.requestPermission() !== "granted") {
-        if (available) stop("傾き操作が許可されなかったよ。画面をスライドして操縦してね。");
+        if (available) stop("かたむきそうじゅうの きょかが なかったよ。がめんを なぞって そうじゅうしてね。");
         return;
       }
     } catch {
-      if (available) stop("傾き操作を開始できなかったよ。画面をスライドして操縦してね。");
+      if (available) stop("かたむきそうじゅうを はじめられなかったよ。がめんを なぞって そうじゅうしてね。");
       return;
     }
     if (!available) return;
     state = "waiting";
-    onChange(state, "いつもの持ち方で、端末を少し傾けてみよう。");
+    onChange(state, "いつもの もちかたで、がめんを すこし かたむけてみよう。");
     window.addEventListener("deviceorientation", onOrientation);
     screen.orientation?.addEventListener("change", onScreenRotation);
     window.addEventListener("orientationchange", onScreenRotation);
     document.addEventListener("visibilitychange", onVisibility);
     sensorTimeout = window.setTimeout(() => {
-      stop("端末の傾きを読み取れなかったよ。画面をスライドして操縦してね。");
+      stop("かたむきが わからなかったよ。がめんを なぞって そうじゅうしてね。");
     }, 3200);
   }
 

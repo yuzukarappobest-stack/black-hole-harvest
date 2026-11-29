@@ -176,7 +176,7 @@ function submitAnswer() {
     feedback.className = "feedback good";
     if (currentProgress() === currentGoal()) advance = showComplete;
   } else {
-    feedback.textContent = `ざんねん！ こたえは ${currentProblem.answer}`;
+    feedback.textContent = activeLevel === 1 ? "もういちど やってみよう！" : "ざんねん！";
     feedback.className = "feedback bad";
     if (activeLevel === 1) advance = retryProblem;
   }

@@ -1,5 +1,6 @@
 const LESSON_CONFIG = {
   requiredCorrect: 8,
+  matchRequiredCorrect: 10,
   nextLetterDelayMs: 520,
   listenReplayDelayMs: 260,
   maxLevel: 4,
@@ -226,6 +227,7 @@ const goalCount = document.getElementById("goalCount");
 const levelText = document.getElementById("levelText");
 const listenModeButton = document.getElementById("listenModeButton");
 const speechModeButton = document.getElementById("speechModeButton");
+const matchModeButton = document.getElementById("matchModeButton");
 const listenControls = document.getElementById("listenControls");
 const speechControls = document.getElementById("speechControls");
 const choiceGrid = document.getElementById("choiceGrid");
@@ -260,18 +262,28 @@ const heardText = document.getElementById("heardText");
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
-let currentMode = LESSON_CONFIG.defaultMode;
+let currentMode = null;
 let currentLetter = "";
-let correct = 0;
-let level = 1;
+const readingProgress = { correct: 0, level: 1 };
+const matchProgress = { correct: 0, level: 1 };
+let progress = readingProgress;
 let listening = false;
 let letterQueue = [];
 let answered = false;
+let nextQuestionTimer;
 let speechToken = 0;
 let audioContext = null;
 let answerSoundOutput = null;
 
-goalCount.textContent = `/${LESSON_CONFIG.requiredCorrect}`;
+function correctGoal() {
+  return currentMode === "match" ? LESSON_CONFIG.matchRequiredCorrect : LESSON_CONFIG.requiredCorrect;
+}
+
+function updateProgress() {
+  correctCount.textContent = progress.correct;
+  goalCount.textContent = `/${correctGoal()}`;
+  levelText.textContent = progress.level;
+}
 
 if (SpeechRecognition) {
   recognition = new SpeechRecognition();
@@ -292,7 +304,7 @@ if (SpeechRecognition) {
   recognition.addEventListener("error", () => {
     stopListening();
     heardText.textContent = "ききとれませんでした";
-    showFeedback("もういちど", "bad");
+    if (currentMode === "speech") showFeedback("もういちど", "bad");
   });
 
   recognition.addEventListener("end", () => {
@@ -303,17 +315,23 @@ if (SpeechRecognition) {
 }
 
 function setMode(mode) {
+  if (mode === currentMode || progress.correct >= correctGoal()) return;
+  window.clearTimeout(nextQuestionTimer);
+  stopPromptSpeech();
   currentMode = mode;
+  progress = mode === "match" ? matchProgress : readingProgress;
   answered = false;
   if (recognition && listening) recognition.stop();
 
   listenModeButton.classList.toggle("active", mode === "listen");
   speechModeButton.classList.toggle("active", mode === "speech");
-  listenControls.classList.toggle("hidden", mode !== "listen");
+  matchModeButton.classList.toggle("active", mode === "match");
+  listenControls.classList.toggle("hidden", mode === "speech");
+  replayButton.classList.toggle("hidden", mode !== "listen");
   speechControls.classList.toggle("hidden", mode !== "speech");
   pictureHint.classList.toggle("hidden", mode !== "listen");
   heardBox.classList.toggle("hidden", mode !== "speech");
-  prompt.textContent = mode === "listen" ? "よくきいてえらぼう" : "よんでみよう";
+  updateProgress();
   heardText.textContent = "まだありません";
   pickLetter();
 }
@@ -323,14 +341,21 @@ function pickLetter() {
     letterQueue = shuffleLetters();
   }
   currentLetter = letterQueue.pop();
-  letterCard.textContent = currentMode === "listen" ? "?" : currentLetter;
+  const matching = currentMode === "match";
+  const hiragana = matching ? normalizeKana(currentLetter) : "";
+  letterCard.textContent = matching ? hiragana : currentMode === "listen" ? "?" : currentLetter;
+  prompt.textContent = matching ? `「${hiragana}」の カタカナを えらぼう` :
+    currentMode === "listen" ? "よくきいてえらぼう" : "よんでみよう";
   updatePictureHint();
   showFeedback(" ", "");
   answered = false;
 
+  if (currentMode !== "speech") renderChoices();
   if (currentMode === "listen") {
-    renderChoices();
-    window.setTimeout(speakCurrentLetter, LESSON_CONFIG.listenReplayDelayMs);
+    const token = speechToken;
+    window.setTimeout(() => {
+      if (token === speechToken && !answered) speakCurrentLetter();
+    }, LESSON_CONFIG.listenReplayDelayMs);
   }
 }
 
@@ -349,7 +374,7 @@ function updatePictureHint() {
 }
 
 function renderChoices() {
-  const choices = buildChoices(currentLetter, level);
+  const choices = buildChoices(currentLetter, progress.level);
   choiceGrid.innerHTML = "";
   for (const choice of choices) {
     const button = document.createElement("button");
@@ -396,8 +421,17 @@ function checkChoice(choice, button) {
   prepareAudio();
   answered = true;
   const isCorrect = choice === currentLetter;
-  letterCard.textContent = currentLetter;
+  if (currentMode === "listen") letterCard.textContent = currentLetter;
   button.classList.add(isCorrect ? "correct" : "wrong");
+  if (currentMode === "match" && !isCorrect) {
+    playAnswerSound(false);
+    showFeedback("もういちど えらぼう！", "bad");
+    nextQuestionTimer = window.setTimeout(() => {
+      button.classList.remove("wrong");
+      answered = false;
+    }, LESSON_CONFIG.nextLetterDelayMs);
+    return;
+  }
   finishQuestion(isCorrect);
 }
 
@@ -448,7 +482,7 @@ function shuffleArray(items) {
 }
 
 function startListening() {
-  if (!recognition || listening || correct >= LESSON_CONFIG.requiredCorrect) return;
+  if (!recognition || listening || progress.correct >= correctGoal()) return;
   prepareAudio();
   listening = true;
   answered = false;
@@ -482,21 +516,21 @@ function finishQuestion(isCorrect) {
   stopPromptSpeech();
   playAnswerSound(isCorrect);
   if (isCorrect) {
-    correct += 1;
-    level = Math.min(LESSON_CONFIG.maxLevel, level + 1);
-    correctCount.textContent = correct;
+    progress.correct += 1;
+    progress.level = Math.min(LESSON_CONFIG.maxLevel, progress.level + 1);
+    updateProgress();
     showFeedback("せいかい！", "good");
-    if (correct >= LESSON_CONFIG.requiredCorrect) {
-      window.setTimeout(showComplete, LESSON_CONFIG.nextLetterDelayMs);
+    if (progress.correct >= correctGoal()) {
+      nextQuestionTimer = window.setTimeout(showComplete, LESSON_CONFIG.nextLetterDelayMs);
       return;
     }
   } else {
-    level = Math.max(1, level - 1);
+    progress.level = Math.max(1, progress.level - 1);
+    updateProgress();
     showFeedback("ざんねん！", "bad");
   }
 
-  levelText.textContent = level;
-  window.setTimeout(pickLetter, LESSON_CONFIG.nextLetterDelayMs);
+  nextQuestionTimer = window.setTimeout(pickLetter, LESSON_CONFIG.nextLetterDelayMs);
 }
 
 function prepareAudio() {
@@ -548,7 +582,7 @@ function playToneSequence(frequencies, step, volume, type) {
 
 function handleTranscript(transcript) {
   const heard = transcript.trim();
-  if (!heard || answered) return;
+  if (!heard || answered || currentMode !== "speech" || !listening) return;
   heardText.textContent = heard;
   checkAnswer(heard);
 }
@@ -585,11 +619,11 @@ function showComplete() {
 }
 
 function resetLesson() {
-  correct = 0;
-  level = 1;
+  window.clearTimeout(nextQuestionTimer);
+  progress.correct = 0;
+  progress.level = 1;
   letterQueue = [];
-  correctCount.textContent = correct;
-  levelText.textContent = level;
+  updateProgress();
   heardText.textContent = "まだありません";
   completePanel.classList.add("hidden");
   clearRewardToken();
@@ -598,9 +632,13 @@ function resetLesson() {
 
 listenModeButton.addEventListener("click", () => setMode("listen"));
 speechModeButton.addEventListener("click", () => setMode("speech"));
+matchModeButton.addEventListener("click", () => setMode("match"));
 replayButton.addEventListener("click", speakCurrentLetter);
 answerButton.addEventListener("click", startListening);
-nextButton.addEventListener("click", pickLetter);
+nextButton.addEventListener("click", () => {
+  if (answered) return;
+  pickLetter();
+});
 playBlackHoleButton.addEventListener("click", () => {
   if (grantMiniGameAccess(BLACK_HOLE_GAME_ID)) {
     window.location.replace("index.html");

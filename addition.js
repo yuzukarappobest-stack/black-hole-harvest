@@ -176,17 +176,14 @@ function submitAnswer() {
     feedback.className = "feedback good";
     if (currentProgress() === currentGoal()) advance = showComplete;
   } else {
-    feedback.textContent = activeLevel === 1 ? "もういちど やってみよう！" : "ざんねん！";
+    if (activeLevel === 1) {
+      const [missed] = noCarryProblems.splice(noCarryCorrect, 1);
+      noCarryProblems.push(missed);
+    }
+    feedback.textContent = activeLevel === 1 ? "あとで もういちど！" : "ざんねん！";
     feedback.className = "feedback bad";
-    if (activeLevel === 1) advance = retryProblem;
   }
   advanceTimer = window.setTimeout(advance, LESSON_CONFIG.nextDelayMs);
-}
-
-function retryProblem() {
-  advanceTimer = null;
-  answer = "";
-  updateAnswerDisplay();
 }
 
 function showComplete() {

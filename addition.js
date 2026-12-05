@@ -18,9 +18,13 @@ const KAIJU_DEFENSE_GAME_ID = "kaiju-defense";
 const KABUTO_SUMO_GAME_ID = "kabuto-sumo";
 const LESSON_CONFIG = {
   carryGoal: 5,
+  kumoGoal: 20,
   nextDelayMs: 650,
 };
 
+const kumoMode = new URLSearchParams(window.location.search).get("mode") === "kumo";
+const kumoAddend = document.getElementById("kumoAddend");
+const kumoCourses = new Map();
 const levelTabs = [...document.querySelectorAll(".mode-button")];
 const additionExercise = document.getElementById("additionExercise");
 const problemText = document.getElementById("problemText");
@@ -60,8 +64,8 @@ const againButton = document.getElementById("againButton");
 
 let activeLevel = 1;
 let advanceTimer = null;
-let noCarryProblems = [];
-let noCarryCorrect = 0;
+let practice = null;
+let noCarryPractice;
 let carryCorrect = 0;
 let answer = "";
 let currentProblem = null;
@@ -71,11 +75,11 @@ let dpr = 1;
 let lastTouchEnd = 0;
 
 function currentProgress() {
-  return activeLevel === 1 ? noCarryCorrect : carryCorrect;
+  return practice ? practice.correct : carryCorrect;
 }
 
 function currentGoal() {
-  return activeLevel === 1 ? noCarryProblems.length : LESSON_CONFIG.carryGoal;
+  return practice ? practice.problems.length : LESSON_CONFIG.carryGoal;
 }
 
 function updateProgress() {
@@ -84,8 +88,10 @@ function updateProgress() {
 }
 
 function resetLesson() {
-  noCarryProblems = shuffledNoCarryProblems();
-  noCarryCorrect = 0;
+  kumoCourses.clear();
+  kumoAddend.disabled = false;
+  noCarryPractice = { problems: shuffledNoCarryProblems(), correct: 0 };
+  practice = kumoMode ? kumoCourse() : activeLevel === 1 ? noCarryPractice : null;
   carryCorrect = 0;
   lastProblemKey = "";
   updateProgress();
@@ -108,7 +114,7 @@ function nextProblem() {
 }
 
 function createProblem() {
-  if (activeLevel === 1) return noCarryProblems[noCarryCorrect];
+  if (practice) return practice.problems[practice.correct];
 
   let left = 1;
   let right = 1;
@@ -132,6 +138,10 @@ function shuffledNoCarryProblems() {
       problems.push({ text: `${left} + ${right}`, answer: left + right });
     }
   }
+  return shuffleProblems(problems);
+}
+
+function shuffleProblems(problems) {
   for (let index = problems.length - 1; index > 0; index -= 1) {
     const other = randomInt(0, index);
     [problems[index], problems[other]] = [problems[other], problems[index]];
@@ -139,10 +149,27 @@ function shuffledNoCarryProblems() {
   return problems;
 }
 
+function kumoCourse() {
+  const right = Number(kumoAddend.value);
+  if (!kumoCourses.has(right)) {
+    const problems = [];
+    while (problems.length < LESSON_CONFIG.kumoGoal) {
+      const round = shuffleProblems(Array.from({ length: 9 }, (_, index) => index + 1));
+      if (round[0] === problems.at(-1)?.left) [round[0], round[1]] = [round[1], round[0]];
+      for (const left of round.slice(0, LESSON_CONFIG.kumoGoal - problems.length)) {
+        problems.push({ left, text: `${left} + ${right}`, answer: left + right });
+      }
+    }
+    kumoCourses.set(right, { problems, correct: 0 });
+  }
+  return kumoCourses.get(right);
+}
+
 function selectLevel(index) {
   if (activeLevel === index + 1 || currentProgress() >= currentGoal()) return;
 
   activeLevel = index + 1;
+  practice = activeLevel === 1 ? noCarryPractice : null;
   levelTabs.forEach((tab, tabIndex) => {
     tab.setAttribute("aria-selected", String(tabIndex === index));
     tab.tabIndex = tabIndex === index ? 0 : -1;
@@ -169,18 +196,21 @@ function submitAnswer() {
   const isCorrect = Number(answer) === currentProblem.answer;
   let advance = nextProblem;
   if (isCorrect) {
-    if (activeLevel === 1) noCarryCorrect += 1;
+    if (practice) practice.correct += 1;
     else carryCorrect += 1;
     updateProgress();
     feedback.textContent = "せいかい！";
     feedback.className = "feedback good";
-    if (currentProgress() === currentGoal()) advance = showComplete;
-  } else {
-    if (activeLevel === 1) {
-      const [missed] = noCarryProblems.splice(noCarryCorrect, 1);
-      noCarryProblems.push(missed);
+    if (currentProgress() === currentGoal()) {
+      if (kumoMode) kumoAddend.disabled = true;
+      advance = showComplete;
     }
-    feedback.textContent = activeLevel === 1 ? "あとで もういちど！" : "ざんねん！";
+  } else {
+    if (practice) {
+      const [missed] = practice.problems.splice(practice.correct, 1);
+      practice.problems.push(missed);
+    }
+    feedback.textContent = practice ? "あとで もういちど！" : "ざんねん！";
     feedback.className = "feedback bad";
   }
   advanceTimer = window.setTimeout(advance, LESSON_CONFIG.nextDelayMs);
@@ -423,6 +453,23 @@ function bindAppButton(button, handler) {
       return;
     }
     handler();
+  });
+}
+
+if (kumoMode) {
+  const title = document.getElementById("kumoTitle");
+  title.hidden = false;
+  document.title = title.textContent;
+  document.getElementById("additionTabs").hidden = true;
+  document.getElementById("kumoCourse").hidden = false;
+  document.getElementById("numberStrip").hidden = false;
+  additionExercise.removeAttribute("role");
+  additionExercise.removeAttribute("aria-labelledby");
+  kumoAddend.addEventListener("change", () => {
+    if (currentProgress() >= currentGoal()) return;
+    practice = kumoCourse();
+    updateProgress();
+    nextProblem();
   });
 }
 

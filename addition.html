@@ -5,20 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#f7fbff">
     <title>たし算 れんしゅう</title>
-    <link rel="stylesheet" href="addition.css?v=5">
+    <link rel="stylesheet" href="addition.css?v=6">
   </head>
   <body>
     <main class="math-app">
       <section class="work-panel">
         <header class="topbar">
           <a href="learn.html" aria-label="学習メニューへ">←</a>
+          <h1 id="kumoTitle" class="kumo-title" hidden>たしざん（くも）</h1>
           <div>
             <span>せいかい</span>
             <strong id="correctCount">0</strong><span id="goalCount">/36</span>
           </div>
         </header>
 
-        <div class="mode-tabs" role="tablist" aria-label="たしざんのレベル">
+        <div id="additionTabs" class="mode-tabs" role="tablist" aria-label="たしざんのレベル">
           <button id="level1Tab" class="mode-button" type="button" role="tab" aria-selected="true" aria-controls="additionExercise">
             レベル1<span>くりあがりなし</span>
           </button>
@@ -30,10 +31,35 @@
           </button>
         </div>
 
+        <label id="kumoCourse" class="kumo-course" hidden>
+          なにを たす？
+          <select id="kumoAddend">
+            <option value="1">たす1</option>
+            <option value="2">たす2</option>
+            <option value="3">たす3</option>
+            <option value="4">たす4</option>
+            <option value="5">たす5</option>
+            <option value="6">たす6</option>
+            <option value="7">たす7</option>
+            <option value="8">たす8</option>
+            <option value="9">たす9</option>
+          </select>
+        </label>
+
         <div id="additionExercise" class="exercise-panel" role="tabpanel" aria-labelledby="level1Tab">
           <section class="problem-card" aria-live="polite">
             <p class="section-title">もんだい</p>
             <div id="problemText" class="problem-text">4 + 3</div>
+          </section>
+
+          <section id="numberStrip" class="number-strip" aria-label="1から20までの かずの おび" hidden>
+            <p>ひだりの かずから、たす かずだけ みぎに すすもう。</p>
+            <ol role="list">
+              <li>1</li><li>2</li><li>3</li><li>4</li><li>5</li>
+              <li>6</li><li>7</li><li>8</li><li>9</li><li>10</li>
+              <li>11</li><li>12</li><li>13</li><li>14</li><li>15</li>
+              <li>16</li><li>17</li><li>18</li><li>19</li><li>20</li>
+            </ol>
           </section>
 
           <section class="answer-area">
@@ -94,6 +120,6 @@
       </section>
     </main>
 
-    <script src="addition.js?v=18"></script>
+    <script src="addition.js?v=19"></script>
   </body>
 </html>

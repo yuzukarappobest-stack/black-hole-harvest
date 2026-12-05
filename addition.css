@@ -102,6 +102,68 @@ body {
   gap: 8px;
 }
 
+.mode-tabs[hidden],
+.kumo-course[hidden] {
+  display: none;
+}
+
+.kumo-title {
+  margin: 0;
+  font-size: clamp(.8rem, 3.8vw, 1.15rem);
+}
+
+.kumo-course {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 750;
+}
+
+.kumo-course select {
+  flex: 1;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
+.number-strip p {
+  margin: 0 0 5px;
+  font-size: .82rem;
+  font-weight: 750;
+}
+
+.number-strip ol {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  container-type: inline-size;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #a18547;
+  border-radius: 5px;
+  background: #fff1b7;
+  color: #362708;
+  list-style: none;
+}
+
+.number-strip li {
+  display: grid;
+  place-items: center;
+  min-height: 29px;
+  font-size: .62rem;
+  font-size: clamp(.55rem, 3.8cqi, .95rem);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.number-strip li + li { border-left: 1px solid #c5ab65; }
+.number-strip li:nth-child(5n + 1):not(:first-child) { border-left-color: #735c2a; }
+
 button {
   border: 0;
   border-radius: 8px;

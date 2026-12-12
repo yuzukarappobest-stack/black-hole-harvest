@@ -1533,6 +1533,11 @@
   async function chooseOwnedInstance(side,text,list){
     if(!list.length)return null;
     if(side==='player')return await chooseInstances(text,list);
+    if(cpuTermiteActive()){
+      if(String(text).includes('蛹の冬籠り'))return cpuTermiteDiscardPick(list);
+      if(String(text).includes('裏向きにする捨て札'))return cpuTermiteFlipPick(list);
+      if(String(text).includes('冥府の導き'))return cpuTermiteRevivePick(list);
+    }
     if(cpuColorDevActive()){
       if(/裏向きにする.*エサ/.test(String(text)))return cpuColorDevFlip(list);
       if(/表向きにするエサ/.test(String(text))){
@@ -3222,7 +3227,7 @@
       }
     }else if(c.effect==='intercept400'||c.effect==='intercept800'){
       const amount=c.effect==='intercept800'?800:400;
-      const choices=spellTargetCandidates(side,opp);if(!choices.length)return false;
+      const choices=side==='cpu'&&cpuTermiteActive()?cpuTermiteSpellTargets(inst):spellTargetCandidates(side,opp);if(!choices.length)return false;
       target=side==='player'?await chooseField(`${amount}ダメージを与える相手の虫を選んでください。`,choices,true):chooseBurnTargetCPU(choices);if(!target)return false;
       if(!paySpell(side,inst,c))return false;
       const dmg=await dealDamage(opp,target,amount,{source:inst,sourceSide:side,kind:'spell'});
@@ -4677,6 +4682,11 @@
       }
 
       const usable=s.hand.filter(x=>canUseHandCardCPU(x));
+      if(cpuTermiteActive()){
+        const immediateWin=!attackableTargets('cpu').length&&state.player.territory.length===0&&fieldActive('cpu').some(fc=>canAttackSide('cpu',fc));
+        const winter=usable.find(x=>def(x).effect==='pupaWintering');
+        if(!immediateWin&&winter&&await playCardFromHand('cpu',winter)){render();continue;}
+      }
 
       if(mode==='veryStrong'){
         const deepAction=await cpuDeepSearchChooseAction();
@@ -4736,6 +4746,12 @@
   function canUseHandCardCPU(inst){
     if(!canUseHandCard('cpu',inst))return false;
     if(passiveOfInst(inst)?.type==='altSacrifice2'&&effectiveCardCost('cpu',inst)>state.cpu.cost&&!cpuRiockCanSacrificeForWin(inst))return false;
+    if(cpuTermiteActive()){
+      const effect=def(inst).effect;
+      if(effect==='pupaWintering'&&!cpuTermiteWinterUseful(inst))return false;
+      if(effect==='underworldGuide'&&!cpuTermiteGuideUseful(inst))return false;
+      if(['intercept400','intercept800'].includes(effect)&&!cpuTermiteSpellTargets(inst).length)return false;
+    }
     if(cpuColorDevActive()){
       if(def(inst).effect==='bloodPact'&&!cpuColorDevBloodTargets(inst).length)return false;
       if(passiveOfInst(inst)?.type==='shineEntry'&&state.cpu.bait.length<5&&!state.cpu.bait.some(x=>x.faceDown&&def(x).type==='insect')&&fieldActive('player').length&&state.player.territory.length>1)return false;
@@ -4779,6 +4795,109 @@
     if(fc&&attack&&canAttackSide('cpu',fc)&&!state.player.field.length&&!state.player.territory.length)await performAttack('cpu',fc,attack);
     return true;
   }
+  // Termite control/aggro hybrid: keep the colony, turn spent cards into permanent growth.
+  function cpuTermiteActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='termite';}
+  function cpuTermiteIsColony(x){return passiveOfInst(x)?.type==='colony';}
+  function cpuTermiteDown(){return state.cpu.discard.filter(x=>x.discardFaceDown).length;}
+  function cpuTermiteReady(){return fieldActive('cpu').filter(fc=>passiveOfField(fc)?.type==='colony'&&canAttackSide('cpu',fc));}
+  function cpuTermiteBait(hand){
+    const s=state.cpu, safe=hand.filter(x=>!cpuTermiteIsColony(x)), count=s.bait.length;
+    const target=state.player.bait.length>=4?5:4;
+    const keep=x=>{
+      const card=def(x);
+      if(cpuTermiteIsColony(x))return 100+(card.cost===1?20:card.cost===3?8:0);
+      if(card.effect==='pupaWintering')return 18;
+      if(card.effect==='underworldGuide')return visibleDiscard('cpu').some(y=>def(y).type==='insect')?17:7;
+      if(card.effect==='intercept800')return 16;
+      if(card.effect==='intercept400')return 12;
+      if(card.name==='モモアカアブラムシ')return count<2?13:6;
+      return 5+Number(card.cost||0);
+    };
+    const best=[...safe].sort((x,y)=>keep(x)-keep(y)||Number(def(y).cost||0)-Number(def(x).cost||0))[0];
+    if(best&&(count<target||(count<6&&hand.length>=4)))return best;
+    // Rare fallback: only a duplicate expensive colony, never the last or a nymph.
+    if(!best&&count<2)return hand.find(x=>cpuTermiteIsColony(x)&&def(x).cost>=2&&hand.some(y=>y.uid!==x.uid&&y.cardId===x.cardId))||null;
+    return null;
+  }
+  function cpuTermiteDiscardPick(list){
+    const rank=x=>cpuTermiteIsColony(x)?100+(def(x).cost===1?10:0):def(x).effect==='pupaWintering'?0:def(x).effect==='underworldGuide'?15:5+Number(def(x).cost||0);
+    return [...list].sort((x,y)=>rank(x)-rank(y))[0]||null;
+  }
+  function cpuTermiteFlipPick(list){
+    // Preserve a good revive target while an unspent guide can still use it.
+    const guide=state.cpu.hand.some(x=>def(x).effect==='underworldGuide');
+    const rank=x=>def(x).type!=='insect'?0:guide?(cpuTermiteIsColony(x)?40:10+cpuMaxPrintedAttack(def(x))/100):5;
+    return [...list].sort((x,y)=>rank(x)-rank(y))[0]||null;
+  }
+  function cpuTermiteRevivePick(list){
+    const down=cpuTermiteDown(),opp=attackableTargets('cpu');
+    const score=x=>{
+      const card=def(x),colony=cpuTermiteIsColony(x),power=cpuMaxPrintedAttack(card)+(colony?down*200:0);
+      const kill=opp.some(t=>power*weaknessMultiplier(card.color,effectiveColor(t))>=maxHp(t)-t.damage);
+      return (kill?40:0)+power/100+(colony?Math.min(2,Math.max(0,visibleDiscard('cpu').length-1))*12:0)-(colony?5:0);
+    };
+    return [...list].sort((a,b)=>score(b)-score(a))[0]||null;
+  }
+  function cpuTermiteWinterUseful(inst){
+    const s=state.cpu, others=s.hand.filter(x=>x.uid!==inst.uid);
+    const spare=others.filter(x=>!cpuTermiteIsColony(x)&&!(def(x).effect==='underworldGuide'&&visibleDiscard('cpu').some(d=>def(d).type==='insect')));
+    if(!spare.length)return false;
+    const ready=cpuTermiteReady().length;
+    const affordable=others.some(x=>cpuTermiteIsColony(x)&&effectiveCardCost('cpu',x)<=s.cost);
+    if(!ready&&!affordable)return false;
+    if(visibleDiscard('cpu').length>=2*Math.max(1,ready+Number(affordable)))return false;
+    return s.hand.length>=3||ready>=1;
+  }
+  function cpuTermiteSpellTargets(inst){
+    const amount=def(inst).effect==='intercept800'?800:400;
+    const targets=spellTargetCandidates('cpu','player').filter(t=>!spellDamageDestroyImmune('player',t));
+    return targets.filter(t=>{
+      if(hasAttachment(t,'blueJade')&&t.blueJadeUsedTurn!==state.turnSeq)return false;
+      if(passiveOfField(t)?.type==='undyingDance'&&t.damageShieldUsedTurn!==state.turnSeq)return false;
+      if(t.spiderWebTurn===state.turnSeq&&t.spiderWebUsedTurn!==state.turnSeq)return false;
+      if(t.blueOgreWebTurn===state.turnSeq&&t.blueOgreWebUsedTurn!==state.turnSeq)return false;
+      const remain=maxHp(t)-t.damage;
+      const ready=fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc));
+      const damage=ready.reduce((n,fc)=>n+Math.max(0,...availableAttacks('cpu',fc).filter(a=>usableAttack('cpu',fc,a)&&attackTargetsForTechnique('cpu',a).includes(t)).map(a=>cpuColorDevDamage(fc,a,t))),0);
+      return (remain<=amount||remain<=amount+damage)&&!(ready.some(fc=>availableAttacks('cpu',fc).some(a=>usableAttack('cpu',fc,a)&&attackTargetsForTechnique('cpu',a).includes(t)&&cpuColorDevDamage(fc,a,t)>=remain)));
+    });
+  }
+  function cpuTermiteGuideUseful(inst){
+    const s=state.cpu,choice=cpuTermiteRevivePick(visibleDiscard('cpu').filter(x=>def(x).type==='insect'));
+    if(!choice)return false;
+    const card=def(choice),power=cpuMaxPrintedAttack(card)+(cpuTermiteIsColony(choice)?cpuTermiteDown()*200:0);
+    const opp=attackableTargets('cpu');
+    const removal=opp.some(t=>power*weaknessMultiplier(card.color,effectiveColor(t))>=maxHp(t)-t.damage);
+    const lethal=!fieldActive('player').length&&state.player.territory.length===0;
+    const permanent=s.hand.some(x=>x.uid!==inst.uid&&cpuTermiteIsColony(x)&&effectiveCardCost('cpu',x)<=s.cost);
+    // A temporary body is not a substitute for a permanent defender.
+    return lethal||removal||(!permanent&&cpuTermiteIsColony(choice)&&visibleDiscard('cpu').length>=2)||(!permanent&&cpuTermiteReady().length>0&&s.cost>=2);
+  }
+  function cpuTermiteAttackBonus(fc,attack,target=null){
+    if(attack.effect!=='decomposeDiscard')return 0;
+    const n=Math.min(2,visibleDiscard('cpu').length);
+    const other=cpuTermiteReady().filter(x=>x!==fc).length;
+    return n*(9+other*7)+(n&&other?Math.max(0,500-cpuMaxPrintedAttack(fieldDef(fc)))/80:0);
+  }
+  function cpuTermiteHandBonus(inst){
+    const card=def(inst),s=state.cpu,down=cpuTermiteDown(),visible=visibleDiscard('cpu').length;
+    if(cpuTermiteIsColony(inst))return 10+down*3+Math.min(2,visible)*5+(card.cost===1?5:0);
+    if(card.effect==='pupaWintering')return cpuTermiteWinterUseful(inst)?35:-100;
+    if(card.effect==='underworldGuide')return cpuTermiteGuideUseful(inst)?10:-100;
+    if(['intercept400','intercept800'].includes(card.effect))return cpuTermiteSpellTargets(inst).length?16:-100;
+    if(card.type==='insect'&&card.cost===1)return !fieldActive('cpu').length?16:5;
+    return 0;
+  }
+  function cpuTermiteEvaluation(){
+    const s=state.cpu,down=cpuTermiteDown(),visible=visibleDiscard('cpu').length;
+    const permanent=fieldActive('cpu').filter(fc=>!fc.underworldFaceDownTurn);
+    const colonies=permanent.filter(fc=>passiveOfField(fc)?.type==='colony').length;
+    const inHand=s.hand.filter(cpuTermiteIsColony).length;
+    const temporary=fieldActive('cpu').filter(fc=>fc.underworldFaceDownTurn===state.turnSeq);
+    const tempPenalty=temporary.reduce((n,fc)=>n+cpuFieldThreat(fc,'cpu')*1.8,0);
+    return Math.min(10,down)*(12+Math.min(3,colonies+inHand)*3)+Math.min(4,visible)*3+colonies*8+inHand*4-tempPenalty-(permanent.length===0&&state.cpu.territory.length<=1?35:0);
+  }
+  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive();}
   function cpuColorDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
   function cpuColorDevAce(x){return passiveOfInst(x)?.type==='colorBlessing';}
   function cpuColorDevMissing(){const colors=distinctFaceUpInsectBaitColors('cpu');return new Set(['red','green','blue','colorless'].filter(x=>!colors.has(x)));}
@@ -5827,6 +5946,7 @@
   }
 
   function chooseBaitCPUSmart(hand,mode){
+    if(mode==='veryStrong'&&cpuTermiteActive())return cpuTermiteBait(hand);
     if(mode==='veryStrong'&&cpuColorDevActive())return cpuColorDevBait(hand);
     if(mode==='veryStrong'&&cpuDeckArchetype()==='aquatic')return cpuAquaticBossChooseBait(hand);
     const missingColors=(()=>{
@@ -5919,7 +6039,7 @@
     const c=def(inst),s=state.cpu;
     if(!c)return -Infinity;
     const cost=effectiveCardCost('cpu',inst);
-    let score=cpuCardKeepValue(inst)-cost*0.55+cpuArchetypeActionBonus(inst);
+    let score=cpuCardKeepValue(inst)-cost*0.55+cpuArchetypeActionBonus(inst)+(cpuTermiteActive()?cpuTermiteHandBonus(inst):0);
 
     if(c.type==='insect'){
       score+=Number(c.hp||0)/240+cpuMaxPrintedAttack(c)/155;
@@ -6205,10 +6325,10 @@
       let ok=false;
       if(action.kind==='hand'){
         const inst=sideObj(side).hand.find(x=>x.uid===action.uid);
-        if(inst&&(side==='cpu'&&cpuColorDevActive()?canUseHandCardCPU(inst):canUseHandCard(side,inst)))ok=await playCardFromHand(side,inst);
+        if(inst&&(side==='cpu'&&cpuAdvancedAttackSearch()?canUseHandCardCPU(inst):canUseHandCard(side,inst)))ok=await playCardFromHand(side,inst);
       }else if(action.kind==='attack'){
         const fc=sideObj(side).field.find(x=>x.inst.uid===action.uid);
-        const attack=fc?(cpuColorDevActive()?availableAttacks(side,fc):fieldDef(fc).attacks)?.[action.attackIndex]:null;
+        const attack=fc?(cpuAdvancedAttackSearch()?availableAttacks(side,fc):fieldDef(fc).attacks)?.[action.attackIndex]:null;
         if(fc&&attack&&canAttackSide(side,fc)&&usableAttack(side,fc,attack))ok=await performAttack(side,fc,attack);
       }
       if(!ok)return null;
@@ -6293,7 +6413,7 @@
     const baitGap=Math.max(0,target-state.cpu.bait.length);
     const resourceNeed=baitGap?-(baitGap*2.3):Math.min(4,state.cpu.bait.length-target)*.35;
 
-    return (cpuField-oppField)*2.7+territory+resources+hand+pressure+protection+resourceNeed+colorDev+
+    return (cpuField-oppField)*2.7+territory+resources+hand+pressure+protection+resourceNeed+colorDev+(cpuTermiteActive()?cpuTermiteEvaluation():0)+
       cpuSearchFutureCpuHandValue()-cpuSearchOpponentHandRisk()*.52;
   }
   function cpuSearchActionKey(a){
@@ -6320,6 +6440,7 @@
     }
     if(['bounceOnce','flip','mantisCombo','queenOviposition','multiTwo','materialGather'].includes(attack.effect))score+=7;
     if(side==='cpu'&&cpuColorDevActive())score+=cpuColorDevAttackBonus(fc,attack,target);
+    if(side==='cpu'&&cpuTermiteActive())score+=cpuTermiteAttackBonus(fc,attack,target);
     return score;
   }
   function cpuSearchGenerateActions(side='cpu',limit=10){
@@ -6342,6 +6463,7 @@
           .slice(0,2).map(fc=>fc.inst.uid);
       }
       if(side==='cpu'&&cpuColorDevActive()&&c.effect==='bloodPact')targets=cpuColorDevBloodTargets(inst).map(t=>t.inst.uid);
+      if(side==='cpu'&&cpuTermiteActive()&&['intercept400','intercept800'].includes(c.effect))targets=cpuTermiteSpellTargets(inst).map(t=>t.inst.uid);
       for(const targetUid of targets)actions.push({kind:'hand',uid:inst.uid,targetUid,order});
     }
 
@@ -6350,7 +6472,7 @@
       const attacks=allAttacks.filter(a=>!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&usableAttack(side,fc,a));
       for(const attack of attacks){
         if(side==='cpu'&&cpuColorDevActive()&&!cpuColorDevAttackAllowed(fc,attack))continue;
-        const attackIndex=cpuColorDevActive()?allAttacks.indexOf(attack):fieldDef(fc).attacks.indexOf(attack);
+        const attackIndex=cpuAdvancedAttackSearch()?allAttacks.indexOf(attack):fieldDef(fc).attacks.indexOf(attack);
         let targets=attackTargetsForTechnique(side,attack);
         if(attack.effect==='blindAttack')targets=[];
         if(side==='cpu'&&cpuColorDevActive()&&targets.length){targets=targets.filter(t=>cpuColorDevAttackAllowed(fc,attack,t));if(!targets.length)continue;}
@@ -6382,7 +6504,8 @@
         fieldKey('cpu'),fieldKey('player'),
         state.cpu.bait.map(x=>x.cardId+(x.faceDown?'d':'u')).join('.'),
         state.player.bait.map(x=>x.cardId+(x.faceDown?'d':'u')).join('.'),
-        state.cpu.territory.length,state.player.territory.length
+        state.cpu.territory.length,state.player.territory.length,
+        ...(cpuTermiteActive()?[state.cpu.discard.map(x=>x.cardId+(x.discardFaceDown?'d':'u')).join('.'),state.player.discard.map(x=>x.cardId+(x.discardFaceDown?'d':'u')).join('.'),state.cpu.field.map(fc=>fc.underworldFaceDownTurn||0).join('.')]:[])
       ].join('/');
     });
   }
@@ -6660,6 +6783,7 @@
     }
   }
   async function cpuDeepSearchChooseBait(hand){
+    if(cpuTermiteActive())return cpuTermiteBait(hand);
     if(cpuColorDevActive())return cpuColorDevBait(hand);
     if(!hand.length)return null;
     const realRoot=cpuSearchCloneState(state),start=cpuSearchNow(),budget=700,stats={nodes:0};
@@ -6715,12 +6839,12 @@
     try{
       if(action.kind==='hand'){
         const inst=state.cpu.hand.find(x=>x.uid===action.uid);
-        return inst&&canUseHandCard('cpu',inst)&&(!cpuColorDevActive()||canUseHandCardCPU(inst))?await playCardFromHand('cpu',inst):false;
+        return inst&&canUseHandCard('cpu',inst)&&(!cpuAdvancedAttackSearch()||canUseHandCardCPU(inst))?await playCardFromHand('cpu',inst):false;
       }
       if(action.kind==='attack'){
         const fc=state.cpu.field.find(x=>x.inst.uid===action.uid);
-        const attack=fc?(cpuColorDevActive()?availableAttacks('cpu',fc):fieldDef(fc).attacks)?.[action.attackIndex]:null;
-        return fc&&attack&&(!cpuColorDevActive()||usableAttack('cpu',fc,attack))?await performAttack('cpu',fc,attack):false;
+        const attack=fc?(cpuAdvancedAttackSearch()?availableAttacks('cpu',fc):fieldDef(fc).attacks)?.[action.attackIndex]:null;
+        return fc&&attack&&(!cpuAdvancedAttackSearch()||usableAttack('cpu',fc,attack))?await performAttack('cpu',fc,attack):false;
       }
       return false;
     }finally{
@@ -6774,6 +6898,7 @@
       score+=next*0.55;
     }
     if(mode==='veryStrong'&&cpuColorDevActive())score+=cpuColorDevAttackBonus(fc,attack);
+    if(mode==='veryStrong'&&cpuTermiteActive())score+=cpuTermiteAttackBonus(fc,attack);
     return score;
   }
   function chooseAttackCPUByMode(fc,mode){

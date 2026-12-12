@@ -1345,7 +1345,7 @@
 
     if(c.type==='insect'){
       const cost=effectiveCardCost(side,inst);
-      if(passiveOfInst(inst)?.type==='altSacrifice2')return cost<=ss.cost||fieldActive(side).length>=2;
+      if(passiveOfInst(inst)?.type==='altSacrifice2')return cost<=ss.cost||(side==='cpu'?cpuRiockCanSacrificeForWin(inst):fieldActive(side).length>=2);
       if(passiveOfInst(inst)?.type==='larvaSacrificeSummon')return cost<=ss.cost||fieldActive(side).some(fc=>fieldDef(fc).name.includes('（幼虫）'));
       if(passiveOfInst(inst)?.type==='parthenogenesis'&&fieldActive(side).some(fc=>passiveOfField(fc)?.type==='parthenogenesis'))return true;
       if(passiveOfInst(inst)?.type==='demonSummon'&&fieldActive(side).some(fc=>fc.attachments.length>0))return true;
@@ -2587,12 +2587,10 @@
       const a=await chooseField('リオックのために破壊する虫（1つ目）',candidates,true);if(!a)return false;
       const b=await chooseField('リオックのために破壊する虫（2つ目）',candidates.filter(x=>x!==a),true);if(!b)return false;
       picks=[a,b];
-    }else if(cpuRiockFinishPolicy()){
-      picks=cpuRiockSafeSacrifices().slice(0,2);if(picks.length!==2)return false;
-    }else if(currentCpuDifficulty()==='normal'){
-      picks=[...candidates].sort((a,b)=>(maxHp(a)-a.damage)-(maxHp(b)-b.damage)).slice(0,2);
     }else{
-      picks=[...candidates].sort((a,b)=>cpuFieldThreat(a,'cpu')-cpuFieldThreat(b,'cpu')).slice(0,2);
+      const riock=sideObj('cpu').hand.find(x=>def(x).name==='リオック'&&passiveOfInst(x)?.type==='altSacrifice2');
+      if(!cpuRiockCanSacrificeForWin(riock))return false;
+      picks=cpuRiockSafeSacrifices().slice(0,2);if(picks.length!==2)return false;
     }
     for(const fc of picks)await attemptDestroyFieldCard(side,fc,'sacrifice',null);
     return true;
@@ -2697,7 +2695,7 @@
 
     if(c.type==='insect'&&passiveOfInst(inst)?.type==='altSacrifice2'){
       if(normalCost>ss.cost){
-        if(side==='cpu'&&cpuRiockFinishPolicy()&&!cpuRiockCanSacrificeForWin(inst))return false;
+        if(side==='cpu'&&!cpuRiockCanSacrificeForWin(inst))return false;
         if(fieldActive(side).length<2)return false;
         alt='sac2';
       }else if(fieldActive(side).length>=2&&side==='player'){
@@ -4198,6 +4196,12 @@
   }
 
   async function performAttack(side,fc,attack){
+    const turn=state.turnSeq;
+    const result=await performAttackInternal(side,fc,attack);
+    if(side==='cpu'&&result===true&&state.turnSeq===turn&&fc.attacked)fc.riockCompletedAttackTurn=turn;
+    return result;
+  }
+  async function performAttackInternal(side,fc,attack){
     if(state.over||fc.hidden||isAttackBlocked(side,fc))return false;
     const tax=currentAttackTax(side);
     if(tax>sideObj(side).cost)return false;
@@ -4713,6 +4717,7 @@
     let guard=0;
     while(!state.over && guard++<20){
       let acted=false;
+      if(await cpuRiockExecuteFinisher()){render();continue;}
       if(canAbyssRevive('cpu')){acted=await useAbyssRevival('cpu');if(acted){render();continue;}}
       const usable=s.hand.filter(x=>canUseHandCardCPU(x));
       const burnTarget=chooseBurnTargetCPU(fieldActive('player'));
@@ -4758,15 +4763,7 @@
     let guard=0;
     while(!state.over&&guard++<24){
       let acted=false;
-      if(cpuRiockFinishPolicy()){
-        const finisher=s.hand.find(x=>effectiveCardCost('cpu',x)>s.cost&&cpuRiockCanSacrificeForWin(x));
-        if(finisher&&await playCardFromHand('cpu',finisher)){
-          const fc=s.field.find(x=>x.inst.uid===finisher.uid);
-          const attack=fc&&availableAttacks('cpu',fc).find(x=>x.name==='かみちぎる'&&usableAttack('cpu',fc,x));
-          if(fc&&attack&&canAttackSide('cpu',fc)&&!state.player.field.length&&!state.player.territory.length)await performAttack('cpu',fc,attack);
-          render();continue;
-        }
-      }
+      if(await cpuRiockExecuteFinisher()){render();continue;}
       if(canAbyssRevive('cpu')){
         const reviveScore=visibleDiscard('cpu')
           .filter(x=>def(x).type==='insect'&&passiveOfInst(x)?.type==='abyssRevival')
@@ -4822,7 +4819,7 @@
         if(at){
           await performAttack('cpu',attacker,at);acted=true;render();continue;
         }
-        attacker.attacked=true;if(cpuRiockFinishPolicy())attacker.riockSkippedAttackTurn=state.turnSeq;
+        attacker.attacked=true; // Skipped attacks never get riockCompletedAttackTurn.
       }
 
       if(!acted&&chosenHand){
@@ -4836,7 +4833,7 @@
 
   function canUseHandCardCPU(inst){
     if(!canUseHandCard('cpu',inst))return false;
-    if(cpuRiockFinishPolicy()&&passiveOfInst(inst)?.type==='altSacrifice2'&&effectiveCardCost('cpu',inst)>state.cpu.cost&&!cpuRiockCanSacrificeForWin(inst))return false;
+    if(passiveOfInst(inst)?.type==='altSacrifice2'&&effectiveCardCost('cpu',inst)>state.cpu.cost&&!cpuRiockCanSacrificeForWin(inst))return false;
     if(cpuColorDevActive()){
       if(def(inst).effect==='bloodPact'&&!cpuColorDevBloodTargets(inst).length)return false;
       if(passiveOfInst(inst)?.type==='shineEntry'&&state.cpu.bait.length<5&&!state.cpu.bait.some(x=>x.faceDown&&def(x).type==='insect')&&fieldActive('player').length&&state.player.territory.length>1)return false;
@@ -4855,9 +4852,9 @@
   // Color Blessing playbook, highest difficulty only.
   // Riock's two-insect alternative payment is a finishing move, not tempo.
   // Only permit a directly provable win, without drawing unknown territory.
-  function cpuRiockFinishPolicy(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
+  function cpuRiockFinishPolicy(){return true;} // CPU safety rule: every deck and difficulty.
   function cpuRiockSafeSacrifices(){
-    const safe=fieldActive('cpu').filter(fc=>fc.attacked&&fc.riockSkippedAttackTurn!==state.turnSeq&&!fc.attachments.length&&
+    const safe=fieldActive('cpu').filter(fc=>fc.attacked&&fc.riockCompletedAttackTurn===state.turnSeq&&!fc.attachments.length&&
       !state.player.field.some(t=>t.spiritAwaySourceUid===fc.inst.uid)&&
       (!passiveOfField(fc)||['colorBlessing','shineEntry','goldenDungBeetle','flyOut','entryMist'].includes(passiveOfField(fc).type)));
     return [...safe].sort((a,b)=>cpuFieldThreat(a,'cpu')-cpuFieldThreat(b,'cpu'));
@@ -4866,11 +4863,20 @@
     if(!inst||def(inst).name!=='リオック'||passiveOfInst(inst)?.type!=='altSacrifice2')return false;
     if(state.over||state.turn!=='cpu'||state.phase!=='main'||state.chain)return false;
     if(state.player.territory.length!==0||state.player.field.length!==0)return false;
-    if(!state.cpu.field.every(fc=>fc.attacked&&fc.riockSkippedAttackTurn!==state.turnSeq))return false;
+    if(!state.cpu.field.every(fc=>fc.attacked&&fc.riockCompletedAttackTurn===state.turnSeq))return false;
     if(currentAttackTax('cpu')>state.cpu.cost||state.forceEndAfterAttack)return false;
     return cpuRiockSafeSacrifices().length>=2;
   }
 
+  async function cpuRiockExecuteFinisher(){
+    const s=state.cpu;
+    const finisher=s.hand.find(x=>effectiveCardCost('cpu',x)>s.cost&&cpuRiockCanSacrificeForWin(x));
+    if(!finisher||!await playCardFromHand('cpu',finisher))return false;
+    const fc=s.field.find(x=>x.inst.uid===finisher.uid);
+    const attack=fc&&availableAttacks('cpu',fc).find(x=>x.name==='かみちぎる'&&usableAttack('cpu',fc,x));
+    if(fc&&attack&&canAttackSide('cpu',fc)&&!state.player.field.length&&!state.player.territory.length)await performAttack('cpu',fc,attack);
+    return true;
+  }
   function cpuColorDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
   function cpuColorDevAce(x){return passiveOfInst(x)?.type==='colorBlessing';}
   function cpuColorDevMissing(){const colors=distinctFaceUpInsectBaitColors('cpu');return new Set(['red','green','blue','colorless'].filter(x=>!colors.has(x)));}
@@ -6801,7 +6807,7 @@
     try{
       if(action.kind==='hand'){
         const inst=state.cpu.hand.find(x=>x.uid===action.uid);
-        return inst&&(!cpuColorDevActive()||canUseHandCardCPU(inst))?await playCardFromHand('cpu',inst):false;
+        return inst&&canUseHandCard('cpu',inst)&&(!cpuColorDevActive()||canUseHandCardCPU(inst))?await playCardFromHand('cpu',inst):false;
       }
       if(action.kind==='attack'){
         const fc=state.cpu.field.find(x=>x.inst.uid===action.uid);

@@ -1113,6 +1113,7 @@
     return false;
   }
   function usableAttack(side,fc,attack){
+    if(side==='cpu'&&cpuColorDevActive()&&fieldDef(fc).name==='ジグモ'&&attack.effect==='hideUntilOpponentEnd'&&!cpuColorDevCanHide(fc))return false;
     if(attack.effect==='cannibal' && fieldActive(side).filter(x=>x!==fc).length===0)return false;
     if(attack.effect==='baitSacrifice' && sideObj(side).bait.filter(isFaceUpBait).length===0)return false;
     if(attack.effect==='hornSkewer'&&attackableTargets(side).length===0)return false;
@@ -4202,6 +4203,7 @@
     return result;
   }
   async function performAttackInternal(side,fc,attack){
+    if(side==='cpu'&&cpuColorDevActive()&&fieldDef(fc).name==='ジグモ'&&attack.effect==='hideUntilOpponentEnd'&&!cpuColorDevCanHide(fc))return false;
     if(state.over||fc.hidden||isAttackBlocked(side,fc))return false;
     const tax=currentAttackTax(side);
     if(tax>sideObj(side).cost)return false;
@@ -4908,13 +4910,18 @@
     return !!bite&&attackTargetsForTechnique('cpu',bite).includes(t)&&cpuColorDevDamage(fc,bite,t)>=maxHp(t)-t.damage;
   }
   function cpuColorDevCanBiteKill(fc){return fieldDef(fc).name==='ジグモ'&&attackableTargets('cpu').some(t=>cpuColorDevBiteKills(fc,t));}
+  function cpuColorDevCanHide(fc){
+    // turnNo counts both players' turns; ceil(turnNo/2) is the current player's turn count.
+    return Math.ceil(state.turnNo/2)<=3&&!cpuColorDevCanBiteKill(fc)&&!(state.player.territory.length===0&&!fieldActive('player').length);
+  }
   function cpuColorDevAttackAllowed(fc,attack,target=null){
+    if(fieldDef(fc).name==='ジグモ'&&attack.effect==='hideUntilOpponentEnd')return cpuColorDevCanHide(fc);
     if(!cpuColorDevCanBiteKill(fc))return true;
     return attack.effect!=='hideUntilOpponentEnd'&&(attack.name!=='かむ'||!target||cpuColorDevBiteKills(fc,target));
   }
   function cpuColorDevAttackBonus(fc,attack,target=null){
     if(attack.effect==='hideUntilOpponentEnd'){
-      if(cpuColorDevCanBiteKill(fc)||(!fieldActive('player').length&&state.player.territory.length===0))return -1000;
+      if(!cpuColorDevCanHide(fc))return -1000;
       return state.cpu.bait.length<=3?32:fieldActive('player').length?16:-8;
     }
     if(fieldDef(fc).name==='ジグモ'&&attack.name==='かむ'&&cpuColorDevCanBiteKill(fc))return 24;
@@ -6301,7 +6308,7 @@
         if(inst&&(side==='cpu'&&cpuColorDevActive()?canUseHandCardCPU(inst):canUseHandCard(side,inst)))ok=await playCardFromHand(side,inst);
       }else if(action.kind==='attack'){
         const fc=sideObj(side).field.find(x=>x.inst.uid===action.uid);
-        const attack=fc?fieldDef(fc).attacks?.[action.attackIndex]:null;
+        const attack=fc?(cpuColorDevActive()?availableAttacks(side,fc):fieldDef(fc).attacks)?.[action.attackIndex]:null;
         if(fc&&attack&&canAttackSide(side,fc)&&usableAttack(side,fc,attack))ok=await performAttack(side,fc,attack);
       }
       if(!ok)return null;
@@ -6439,10 +6446,11 @@
     }
 
     for(const fc of fieldActive(side).filter(x=>canAttackSide(side,x))){
-      const attacks=availableAttacks(side,fc).filter(a=>!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&usableAttack(side,fc,a));
+      const allAttacks=availableAttacks(side,fc);
+      const attacks=allAttacks.filter(a=>!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&usableAttack(side,fc,a));
       for(const attack of attacks){
         if(side==='cpu'&&cpuColorDevActive()&&!cpuColorDevAttackAllowed(fc,attack))continue;
-        const attackIndex=fieldDef(fc).attacks.indexOf(attack);
+        const attackIndex=cpuColorDevActive()?allAttacks.indexOf(attack):fieldDef(fc).attacks.indexOf(attack);
         let targets=attackTargetsForTechnique(side,attack);
         if(attack.effect==='blindAttack')targets=[];
         if(side==='cpu'&&cpuColorDevActive()&&targets.length){targets=targets.filter(t=>cpuColorDevAttackAllowed(fc,attack,t));if(!targets.length)continue;}
@@ -6811,8 +6819,8 @@
       }
       if(action.kind==='attack'){
         const fc=state.cpu.field.find(x=>x.inst.uid===action.uid);
-        const attack=fc?fieldDef(fc).attacks?.[action.attackIndex]:null;
-        return fc&&attack?await performAttack('cpu',fc,attack):false;
+        const attack=fc?(cpuColorDevActive()?availableAttacks('cpu',fc):fieldDef(fc).attacks)?.[action.attackIndex]:null;
+        return fc&&attack&&(!cpuColorDevActive()||usableAttack('cpu',fc,attack))?await performAttack('cpu',fc,attack):false;
       }
       return false;
     }finally{

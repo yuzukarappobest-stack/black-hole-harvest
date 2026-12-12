@@ -69,11 +69,11 @@
         "games": 10000
       },
       "colorBlessing": {
-        "score": 2.8814280000000014,
-        "winRate": 0.9597,
-        "wins": 9597,
-        "losses": 381,
-        "draws": 22,
+        "score": 2.8750520000000006,
+        "winRate": 0.9574,
+        "wins": 9574,
+        "losses": 399,
+        "draws": 27,
         "games": 10000
       }
     }

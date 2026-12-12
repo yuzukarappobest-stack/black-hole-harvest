@@ -106,7 +106,7 @@
     return Number.isFinite(Number(v))?Number(v):fallback;
   }
   function cpuDifficultyLabel(mode=currentCpuDifficulty()){
-    return ({normal:'ふつう',strong:'つよい',veryStrong:'さいきょう（開発中）'})[mode]||'ふつう';
+    return ({normal:'ふつう',strong:'つよい',veryStrong:'ちょうつよい'})[mode]||'ふつう';
   }
   function setCpuDifficulty(mode){
     if(!CPU_DIFFICULTIES.has(mode))mode='normal';
@@ -4712,7 +4712,7 @@
         if(at){
           await performAttack('cpu',attacker,at);acted=true;render();continue;
         }
-        attacker.attacked=true;attacker.riockSkippedAttackTurn=state.turnSeq;
+        attacker.attacked=true;if(cpuRiockFinishPolicy())attacker.riockSkippedAttackTurn=state.turnSeq;
       }
 
       if(!acted&&chosenHand){
@@ -6012,7 +6012,7 @@
   function cpuPlanSearchFrom(first,usable,depth=4){
     const startBudget=state.cpu.cost;
     const firstCost=cpuAbstractCost(first,startBudget);
-    if(firstCost>startBudget)return -Infinity;
+    if(firstCost>startBudget&&(cpuRiockFinishPolicy()||!(def(first).type==='insect'&&passiveOfInst(first)?.type==='altSacrifice2')))return -Infinity;
     const remaining=usable.filter(x=>x.uid!==first.uid);
     const dfs=(last,list,budget,left)=>{
       if(left<=0||!list.length)return 0;
@@ -6182,7 +6182,7 @@
       let ok=false;
       if(action.kind==='hand'){
         const inst=sideObj(side).hand.find(x=>x.uid===action.uid);
-        if(inst&&(side==='cpu'?canUseHandCardCPU(inst):canUseHandCard(side,inst)))ok=await playCardFromHand(side,inst);
+        if(inst&&(side==='cpu'&&cpuColorDevActive()?canUseHandCardCPU(inst):canUseHandCard(side,inst)))ok=await playCardFromHand(side,inst);
       }else if(action.kind==='attack'){
         const fc=sideObj(side).field.find(x=>x.inst.uid===action.uid);
         const attack=fc?fieldDef(fc).attacks?.[action.attackIndex]:null;
@@ -6691,7 +6691,7 @@
     try{
       if(action.kind==='hand'){
         const inst=state.cpu.hand.find(x=>x.uid===action.uid);
-        return inst&&canUseHandCardCPU(inst)?await playCardFromHand('cpu',inst):false;
+        return inst&&(!cpuColorDevActive()||canUseHandCardCPU(inst))?await playCardFromHand('cpu',inst):false;
       }
       if(action.kind==='attack'){
         const fc=state.cpu.field.find(x=>x.inst.uid===action.uid);

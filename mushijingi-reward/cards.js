@@ -802,7 +802,8 @@ window.MUSHI_DATA = (() => {
     if(!card) return;
     if(!card.image){
       const imageNo=rewardImageNumber(card);
-      card.image=`https://mushijingi.com/images/card/thumbnail.php?height=150&src=${imageNo}.jpg&width=112`;
+      card.image=`https://mushijingi.com/images/card/112x150/${imageNo}.webp`;
+      card.imageFallback=`https://mushijingi.com/images/card/${imageNo}.jpg`;
       card.imageCrop=card.type==='insect'?'insect':'special';
     }else if(card.image.startsWith('https://mushijingi.com/')){
       card.imageCrop=card.type==='insect'?'insect':'special';

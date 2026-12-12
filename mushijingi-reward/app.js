@@ -457,9 +457,19 @@
     $('builderRuleStatus').textContent=count===CUSTOM_DECK_SIZE?'保存できます':`あと${remaining}枚`;
     $('saveDeckBtn').disabled=count!==CUSTOM_DECK_SIZE;
   }
-  function builderCardImage(card){
-    return card.image?`<img src="${escapeHtml(card.image)}" alt="" referrerpolicy="no-referrer" loading="lazy">`:'';
+  function cardImageMarkup(card,alt=''){
+    if(!card.image)return '';
+    const fallback=card.imageFallback?' data-fallback="'+escapeHtml(card.imageFallback)+'"':'';
+    return `<img src="${escapeHtml(card.image)}" alt="${escapeHtml(alt)}" referrerpolicy="no-referrer" loading="lazy"${fallback}>`;
   }
+  // Handle both battle cards and the deck builder, including dynamically rendered images.
+  document.addEventListener('error',event=>{
+    const img=event.target;
+    if(img?.tagName!=='IMG'||!img.closest('.card-art, .builder-qty, .catalog-card, #deckBuilderScreen'))return;
+    if(img.dataset.fallback){const next=img.dataset.fallback;delete img.dataset.fallback;img.src=next;return;}
+    img.hidden=true;
+  },true);
+  function builderCardImage(card){return cardImageMarkup(card);}
   function addBuilderCard(cardId){
     const id=Number(cardId);
     if(!cards[id])return;
@@ -1278,7 +1288,7 @@
     if(fc?.hidden){ el.innerHTML='<div class="card-name">裏向きの虫</div><div class="card-effect">ターン終了まで「場にいない」扱い</div>'; return el; }
     const meta=c.type==='insect' ? `<span>${toHiraganaKids(colorJa[fc?effectiveColor(fc):c.color])}</span><span>HP ${fc?Math.max(0,maxHp(fc)-fc.damage):c.hp}/${fc?maxHp(fc):c.hp}</span>` : `<span>${toHiraganaKids(cardTypeLabel(c))}</span>`;
     const cropClass=c.imageCrop?` crop-${escapeHtml(c.imageCrop)}`:'';
-    const artHtml=c.image?`<div class="card-art${cropClass}"><img src="${escapeHtml(c.image)}" alt="${escapeHtml(c.name)}" referrerpolicy="no-referrer" loading="lazy"></div>`:'';
+    const artHtml=c.image?`<div class="card-art${cropClass}">${cardImageMarkup(c,c.name)}</div>`:'';
     let body='';
     if(c.type==='insect'){
       body=c.attacks.map(a=>`<div class="attack-line"><b>${escapeHtml(a.name)} ${fc?attackPower(opt.side||findFieldSide(fc),fc,a):(a.dynamic?'X':Math.max(0,Number(a.power||0)))}</b>${a.text?`<div>${escapeHtml(a.text)}</div>`:''}</div>`).join('');

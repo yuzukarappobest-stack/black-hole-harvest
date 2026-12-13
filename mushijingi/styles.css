@@ -214,3 +214,23 @@ button{font:inherit}.hidden{display:none!important}
 @media(max-width:700px){
   .card-search-box{grid-column:1/-1}
 }
+
+/* Read-only discard list, separate from card-action choices. */
+.discard-pile{cursor:pointer;border-color:#a2ba84;touch-action:manipulation}
+.discard-pile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.discard-pile .discard-pile-hint{color:#f1d46e;font-size:8px;margin-left:1px;white-space:nowrap}
+.discard-viewer{z-index:49}
+.discard-viewer-panel{width:min(760px,100%);max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;overflow:hidden}
+.discard-viewer-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;flex-shrink:0}
+.discard-viewer-header h3,.discard-viewer-header p{margin:0}
+.discard-viewer-header p{margin-top:4px}
+.discard-viewer-header button{min-height:44px;min-width:72px;cursor:pointer;flex-shrink:0}
+.discard-viewer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(134px,1fr));gap:9px;overflow:auto;overscroll-behavior:contain;padding:2px 2px 12px;align-items:start;-webkit-overflow-scrolling:touch}
+.discard-viewer-grid .game-card{width:100%;min-width:0;height:auto;min-height:0;padding:7px;cursor:default}
+.discard-viewer-grid .card-art{height:86px}
+.discard-viewer-grid .card-name{font-size:12px;overflow-wrap:anywhere}
+.discard-viewer-grid .card-meta,.discard-viewer-grid .attack-line,.discard-viewer-grid .card-effect{font-size:11px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.discard-hidden-card{display:grid;place-items:center;gap:8px;min-height:140px;background:#243229;border:1px solid #647164;border-radius:8px;padding:12px;color:#c5d0c2;font-size:12px}
+.discard-hidden-card .card-back{width:65px;height:87px}
+.discard-viewer-grid>.empty-zone{grid-column:1/-1;padding:25px 10px;text-align:center}
+@media(max-width:520px){.discard-viewer{padding:10px}.discard-viewer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.discard-viewer-grid .card-art{height:74px}}

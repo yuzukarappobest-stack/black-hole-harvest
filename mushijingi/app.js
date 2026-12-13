@@ -1166,11 +1166,69 @@
     for(let i=0;i<Math.min(n,10);i++)el.appendChild(cardBack());
     if(n>10){const more=document.createElement('span');more.className='empty-zone';more.textContent=`+${n-10}`;el.appendChild(more);}
   }
+  // Read-only discard viewer; never reveal identities of face-down cards.
+  let discardViewerSide=null,discardViewerSignature=null,discardViewerTrigger=null;
+  function openDiscardViewer(side){
+    if(!state||cpuSearchActive()||!modal.classList.contains('hidden')||state.over)return;
+    discardViewerSide=side;discardViewerSignature=null;
+    discardViewerTrigger=$(side==='cpu'?'cpuDiscardPile':'playerDiscardPile');
+    $('discardViewerTitle').textContent=side==='cpu'?'CPUの捨て札':'あなたの捨て札';
+    $('discardViewer').classList.remove('hidden');
+    renderDiscardViewer();
+    $('discardViewerClose').focus();
+  }
+  function closeDiscardViewer(restoreFocus=false){
+    if(discardViewerSide===null)return;
+    const trigger=discardViewerTrigger;
+    discardViewerSide=null;discardViewerSignature=null;discardViewerTrigger=null;
+    $('discardViewer').classList.add('hidden');
+    $('discardViewerCards').innerHTML='';
+    if(restoreFocus&&trigger)trigger.focus();
+  }
+  function renderDiscardViewer(){
+    if(!state||discardViewerSide===null)return;
+    const items=sideObj(discardViewerSide).discard;
+    const signature=items.map(x=>x.discardFaceDown?'down':String(x.uid)+':'+String(x.cardId)).join('|');
+    if(signature===discardViewerSignature)return;
+    discardViewerSignature=signature;
+    const down=items.filter(x=>x.discardFaceDown).length;
+    $('discardViewerCount').textContent=`全${items.length}枚（表向き ${items.length-down}枚・裏向き ${down}枚）`;
+    const list=$('discardViewerCards');list.innerHTML='';
+    if(!items.length){list.appendChild(emptyZone('捨て札はありません'));return;}
+    for(const inst of [...items].reverse()){
+      if(inst.discardFaceDown){
+        const hidden=document.createElement('div');hidden.className='discard-hidden-card';
+        hidden.appendChild(cardBack());
+        const label=document.createElement('span');label.textContent='裏向き';hidden.appendChild(label);
+        list.appendChild(hidden);
+      }else{
+        const card=cardElement(inst);card.classList.add('discard-view-card');list.appendChild(card);
+      }
+    }
+  }
+  function bindDiscardViewer(){
+    for(const side of ['cpu','player']){
+      const pile=$(side==='cpu'?'cpuDiscardPile':'playerDiscardPile');
+      pile.addEventListener('click',()=>openDiscardViewer(side));
+      pile.addEventListener('keydown',event=>{
+        if(event.key==='Enter'||event.key===' '){event.preventDefault();openDiscardViewer(side);}
+      });
+    }
+    $('discardViewerClose').addEventListener('click',()=>closeDiscardViewer(true));
+    $('discardViewer').addEventListener('click',event=>{
+      if(event.target===$('discardViewer'))closeDiscardViewer(true);
+    });
+    document.addEventListener('keydown',event=>{
+      if(discardViewerSide!==null&&event.key==='Escape'){event.preventDefault();closeDiscardViewer(true);}
+    });
+  }
+
   function renderAuxZones(){
     renderPile('playerDeckVisual',state.player.deck,false);
     renderPile('cpuDeckVisual',state.cpu.deck,false);
     renderPile('playerDiscardVisual',state.player.discard,true);
     renderPile('cpuDiscardVisual',state.cpu.discard,true);
+    renderDiscardViewer();
     renderBait('player');renderBait('cpu');renderCpuHand();
   }
   function renderHand(){
@@ -1382,6 +1440,7 @@
   }
 
   function showStart(){
+    closeDiscardViewer();
     hideCpuNotice();
     hideResultPopup();
     state=null;deckBuilderScreen.classList.add('hidden');gameScreen.classList.add('hidden');startScreen.classList.remove('hidden');closeModal(null);
@@ -7626,6 +7685,7 @@
   function finishGame(winner,text){
     state.over=true;state.winner=winner;state.chain=null;state.phase='';
     if(cpuSearchActive())return;
+    closeDiscardViewer();
     message(text);log(text);render();showResultPopup(winner,text);
   }
 
@@ -7719,6 +7779,7 @@
       const pick=cpuSearchChooseOption(options,text,title);
       return Promise.resolve(pick?pick.value:null);
     }
+    closeDiscardViewer();
     return new Promise(resolve=>{
       modalResolver=resolve;
       $('modalTitle').textContent=title;
@@ -7752,6 +7813,7 @@
   async function confirmChoice(text,title){const v=await choose([{value:true,title:'はい',detail:'場に出す'},{value:false,title:'いいえ',detail:'手札に加える'}],text,title);return !!v;}
   async function confirmYesNo(text,title){const v=await choose([{value:true,title:'はい',detail:''},{value:false,title:'いいえ',detail:''}],text,title);return !!v;}
 
+  bindDiscardViewer();
   $('resultRestartBtn').addEventListener('click',()=>returnToLearning());
   $('newGameBtn').addEventListener('click',()=>returnToLearning());
   $('learningBtn')?.addEventListener('click',()=>returnToLearning());

@@ -21,11 +21,11 @@
         "games": 10000
       },
       "armyAnt": {
-        "score": 2.311667999999997,
-        "winRate": 0.7691,
-        "wins": 7691,
-        "losses": 2241,
-        "draws": 68,
+        "score": 2.8639959999999998,
+        "winRate": 0.9545,
+        "wins": 9545,
+        "losses": 451,
+        "draws": 4,
         "games": 10000
       },
       "hercules": {

@@ -343,6 +343,7 @@
     }
   }
   const kidsExactReadings = new Map([
+    ['環境：王様','かんきょう：おうさま'],['王様','おうさま'],
     ['ランダム（第1弾）','らんだむ（だいいちだん）'],['ランダム（第2弾）','らんだむ（だいにだん）'],['ランダム（第3弾）','らんだむ（だいさんだん）'],
     ['ランダム（第4弾）','らんだむ（だいよんだん）'],['ランダム（第5弾）','らんだむ（だいごだん）'],['ランダム（第6弾）','らんだむ（だいろくだん）'],
     ['ランダム（第7弾）','らんだむ（だいななだん）'],['ランダム（第8弾）','らんだむ（だいはちだん）'],
@@ -1643,6 +1644,13 @@
   async function chooseOwnedInstance(side,text,list){
     if(!list.length)return null;
     if(side==='player')return await chooseInstances(text,list);
+    if(cpuKingActive()){
+      if(String(text).includes('表向きにするエサ')){
+        const colors=distinctFaceUpInsectBaitColors('cpu');
+        return [...list].sort((a,b)=>(100*Number(cpuKingEmperor(b))+Number(!colors.has(def(b).color)))-(100*Number(cpuKingEmperor(a))+Number(!colors.has(def(a).color))))[0];
+      }
+      if(String(text).includes('場に出すエサの虫'))return cpuKingFlashChoices().find(x=>list.includes(x))||null;
+    }
     if(cpuTermiteActive()){
       if(String(text).includes('蛹の冬籠り'))return cpuTermiteDiscardPick(list);
       if(String(text).includes('裏向きにする捨て札'))return cpuTermiteFlipPick(list);
@@ -4855,6 +4863,8 @@
 
   function canUseHandCardCPU(inst){
     if(!canUseHandCard('cpu',inst))return false;
+    if(cpuKingActive()&&def(inst).effect==='baitTempSummon'&&!cpuKingFlashChoices().length)return false;
+    if(cpuKingActive()&&cpuKingEmperor(inst)&&emperorBaitCount('cpu')<2)return false;
     if(passiveOfInst(inst)?.type==='altSacrifice2'&&effectiveCardCost('cpu',inst)>state.cpu.cost&&!cpuRiockCanSacrificeForWin(inst))return false;
     if(cpuTermiteActive()){
       const effect=def(inst).effect;
@@ -5007,7 +5017,55 @@
     const tempPenalty=temporary.reduce((n,fc)=>n+cpuFieldThreat(fc,'cpu')*1.8,0);
     return Math.min(10,down)*(12+Math.min(3,colonies+inHand)*3)+Math.min(4,visible)*3+colonies*8+inHand*4-tempPenalty-(permanent.length===0&&state.cpu.territory.length<=1?35:0);
   }
-  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive();}
+  // Initial King playbook, only in the highest difficulty.
+  function cpuKingActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='king';}
+  function cpuKingEmperor(x){return def(x).passive?.type==='emperorBait';}
+  function cpuKingAce(x){return ['king','colorBlessing'].includes(def(x).passive?.type);}
+  function cpuKingBait(hand){
+    const s=state.cpu,n=s.bait.length,em=emperorBaitCount('cpu'),colors=distinctFaceUpInsectBaitColors('cpu');
+    const emperors=hand.filter(cpuKingEmperor).sort((a,b)=>Number(!colors.has(def(b).color))-Number(!colors.has(def(a).color)));
+    if(emperors.length&&(em<2||(em<3&&n<4)))return emperors[0];
+    const rank=x=>{
+      const c=def(x);
+      if(cpuKingEmperor(x))return 25+Number(!colors.has(c.color))*60;
+      if(c.passive?.type==='shineEntry'&&s.bait.some(b=>b.faceDown&&cpuKingEmperor(b)))return -100;
+      return (c.type==='insect'&&!colors.has(c.color)?60:0)+(c.type==='insect'&&c.cost>=5?18:0)-(c.passive?.type==='shineEntry'?18:0)-c.cost*.3;
+    };
+    const pool=hand.filter(x=>!cpuKingAce(x)&&!['bloodPact','baitTempSummon'].includes(def(x).effect)&&rank(x)>-90);
+    const best=[...pool].sort((a,b)=>rank(b)-rank(a))[0];
+    if(best&&(n<4||(def(best).type==='insect'&&!colors.has(def(best).color)&&n<6)||(n<6&&hand.length>=4)))return best;
+    return n<3&&!best?hand.find(x=>def(x).passive?.type==='king'&&hand.some(y=>y.uid!==x.uid&&y.cardId===x.cardId))||null:null;
+  }
+  function cpuKingFlashChoices(){
+    const opp=attackableTargets('cpu'),ready=fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc));
+    const lethal=!fieldActive('player').length&&ready.length+1>=state.player.territory.length+1;
+    return faceUpBait('cpu').filter(x=>def(x).type==='insect'&&!cpuKingEmperor(x)&&!(def(x).passive?.type==='king'&&!emperorBaitCount('cpu'))).filter(x=>{
+      if(lethal)return true;
+      if(!opp.length)return false;
+      const c=def(x);
+      return opp.some(t=>{
+        const remain=maxHp(t)-t.damage;
+        if(ready.some(fc=>availableAttacks('cpu',fc).some(a=>usableAttack('cpu',fc,a)&&attackTargetsForTechnique('cpu',a).includes(t)&&cpuColorDevDamage(fc,a,t)>=remain)))return false;
+        if(hasAttachment(t,'blueJade')&&t.blueJadeUsedTurn!==state.turnSeq)return false;
+        if(passiveOfField(t)?.type==='undyingDance'&&t.damageShieldUsedTurn!==state.turnSeq)return false;
+        return c.attacks?.some(a=>a.effect==='bounceOnce'||Number(a.power||0)*weaknessMultiplier(c.color,effectiveColor(t))>=remain);
+      });
+    }).sort((a,b)=>cpuTempSummonValue(b)-cpuTempSummonValue(a));
+  }
+  function cpuKingHandBonus(x){
+    const c=def(x);
+    if(cpuKingEmperor(x))return -25;
+    if(c.passive?.type==='king')return emperorBaitCount('cpu')?16:0;
+    if(c.passive?.type==='colorBlessing')return distinctFaceUpInsectBaitColors('cpu').size>=3?12:0;
+    if(c.passive?.type==='shineEntry')return state.cpu.bait.some(b=>b.faceDown&&cpuKingEmperor(b))?35:0;
+    if(c.effect==='baitTempSummon')return cpuKingFlashChoices().length?25:-100;
+    return 0;
+  }
+  function cpuKingEvaluation(){
+    const em=emperorBaitCount('cpu'),col=distinctFaceUpInsectBaitColors('cpu').size;
+    return (em?25:0)+Math.min(em,3)*12+col*7+state.cpu.hand.filter(cpuKingAce).length*5-fieldActive('cpu').filter(fc=>fc.temporaryDestroyTurn===state.turnSeq).reduce((n,fc)=>n+cpuFieldThreat(fc,'cpu')*1.8,0);
+  }
+  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive();}
   function cpuColorDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
   function cpuColorDevAce(x){return passiveOfInst(x)?.type==='colorBlessing';}
   function cpuColorDevMissing(){const colors=distinctFaceUpInsectBaitColors('cpu');return new Set(['red','green','blue','colorless'].filter(x=>!colors.has(x)));}
@@ -5086,6 +5144,7 @@
     if(key==='metaColorCounter')return 'colorCounter';
     if(key==='metaMimicAggro')return 'mimicAggro';
     if(key==='metaTermite')return 'termite';
+    if(key==='metaKing')return 'king';
     return 'generic';
   }
   function cpuZoneHasName(side,name){
@@ -5376,6 +5435,7 @@
     return ready+1>=hitsNeeded;
   }
   function cpuShouldUseBaitTempSummon(){
+    if(cpuKingActive())return cpuKingFlashChoices().length>0;
     const list=faceUpBait('cpu').filter(x=>def(x).type==='insect');
     if(!list.length)return false;
     if(cpuTempSummonCreatesLethal())return true;
@@ -6056,6 +6116,7 @@
   }
 
   function chooseBaitCPUSmart(hand,mode){
+    if(mode==='veryStrong'&&cpuKingActive())return cpuKingBait(hand);
     if(mode==='veryStrong'&&cpuTermiteActive())return cpuTermiteBait(hand);
     if(mode==='veryStrong'&&cpuColorDevActive())return cpuColorDevBait(hand);
     if(mode==='veryStrong'&&cpuDeckArchetype()==='aquatic')return cpuAquaticBossChooseBait(hand);
@@ -6149,7 +6210,7 @@
     const c=def(inst),s=state.cpu;
     if(!c)return -Infinity;
     const cost=effectiveCardCost('cpu',inst);
-    let score=cpuCardKeepValue(inst)-cost*0.55+cpuArchetypeActionBonus(inst)+(cpuTermiteActive()?cpuTermiteHandBonus(inst):0);
+    let score=cpuCardKeepValue(inst)-cost*0.55+cpuArchetypeActionBonus(inst)+(cpuTermiteActive()?cpuTermiteHandBonus(inst):0)+(cpuKingActive()?cpuKingHandBonus(inst):0);
 
     if(c.type==='insect'){
       score+=Number(c.hp||0)/240+cpuMaxPrintedAttack(c)/155;
@@ -6523,7 +6584,7 @@
     const baitGap=Math.max(0,target-state.cpu.bait.length);
     const resourceNeed=baitGap?-(baitGap*2.3):Math.min(4,state.cpu.bait.length-target)*.35;
 
-    return (cpuField-oppField)*2.7+territory+resources+hand+pressure+protection+resourceNeed+colorDev+(cpuTermiteActive()?cpuTermiteEvaluation():0)+
+    return (cpuField-oppField)*2.7+territory+resources+hand+pressure+protection+resourceNeed+colorDev+(cpuTermiteActive()?cpuTermiteEvaluation():0)+(cpuKingActive()?cpuKingEvaluation():0)+
       cpuSearchFutureCpuHandValue()-cpuSearchOpponentHandRisk()*.52;
   }
   function cpuSearchActionKey(a){
@@ -6893,6 +6954,7 @@
     }
   }
   async function cpuDeepSearchChooseBait(hand){
+    if(cpuKingActive())return cpuKingBait(hand);
     if(cpuTermiteActive())return cpuTermiteBait(hand);
     if(cpuColorDevActive())return cpuColorDevBait(hand);
     if(!hand.length)return null;

@@ -4830,7 +4830,7 @@
       }
 
       if(mode==='veryStrong'){
-        const deepAction=await cpuDeepSearchChooseAction();
+        const deepAction=cpuAquaticBossActive()?await cpuAquaticPlanAction():await cpuDeepSearchChooseAction();
         if(deepAction){
           acted=await cpuExecuteDeepSearchAction(deepAction);
           if(acted){render();continue;}
@@ -5439,7 +5439,7 @@
       faceUpBait('cpu').filter(x=>def(x).type==='insect'&&def(x).color==='red').length*6-
       field.filter(fc=>fc.temporaryDestroyTurn===state.turnSeq).reduce((v,fc)=>v+cpuFieldThreat(fc,'cpu')*1.7,0);
   }
-  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive();}
+  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive();}
   function cpuColorDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
   function cpuColorDevAce(x){return passiveOfInst(x)?.type==='colorBlessing';}
   function cpuColorDevMissing(){const colors=distinctFaceUpInsectBaitColors('cpu');return new Set(['red','green','blue','colorless'].filter(x=>!colors.has(x)));}
@@ -6046,6 +6046,38 @@
     }
 
     return [...ats].sort((a,b)=>cpuAttackOptionScore(fc,b,'veryStrong')-cpuAttackOptionScore(fc,a,'veryStrong'))[0];
+  }
+  function cpuAquaticPlanValue(){
+    if(state.over)return state.winner==='cpu'?100000:state.winner==='player'?-100000:0;
+    const s=state.cpu,o=state.player,own=fieldActive('cpu'),opp=fieldActive('player');
+    const fieldValue=(fc,side)=>{const hp=Math.max(0,maxHp(fc)-fc.damage),attack=Math.max(0,...availableAttacks(side,fc).filter(a=>usableAttack(side,fc,a)).map(a=>attackPower(side,fc,a)));return 10+hp/90+attack/70+((passiveOfField(fc)?.type==='emblem')?3:0);};
+    const permanent=own.filter(fc=>fc.temporaryDestroyTurn!==state.turnSeq);
+    const danger=opp.length&&!permanent.length&&s.territory.length<=opp.length+1?30:0;
+    const damage=opp.reduce((n,t)=>n+Math.min(t.damage,maxHp(t))/160,0);
+    return (s.territory.length-o.territory.length)*32+permanent.reduce((n,fc)=>n+fieldValue(fc,'cpu'),0)-opp.reduce((n,fc)=>n+fieldValue(fc,'player'),0)+damage+cpuAquaticBlueBaitCount()*5+s.hand.length*5+s.cost*.4-danger;
+  }
+  async function cpuAquaticPlanAction(){
+    const root=cpuSearchDeterminizeOpponent(cpuSearchCloneState(state),0);
+    const deadline=cpuSearchNow()+1800;
+    let beam=[{snap:root,first:null,score:-Infinity}],best=null;
+    for(let d=0;d<3;d++){
+      const next=[];
+      for(const node of beam){
+        const actions=cpuSearchWithSnapshot(node.snap,()=>cpuSearchGenerateActions('cpu',10));
+        for(const action of actions){
+          if(cpuSearchNow()>=deadline)return best?.first||null;
+          const snap=await cpuSearchBranch(node.snap,action,'cpu');if(!snap)continue;
+          const score=cpuSearchWithSnapshot(snap,cpuAquaticPlanValue);
+          const rec={snap,first:node.first||action,score};
+          if(!best||score>best.score)best=rec;
+          if(score>=100000)return rec.first;
+          if(!snap.over)next.push(rec);
+        }
+      }
+      next.sort((a,b)=>b.score-a.score);beam=next.slice(0,3);
+      if(!beam.length)break;
+    }
+    return best?.first||null;
   }
   function cpuAquaticBossAttacker(){
     const ready=fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc));

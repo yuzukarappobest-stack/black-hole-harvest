@@ -45,11 +45,11 @@
         "games": 10000
       },
       "bee": {
-        "score": 1.7500840000000006,
-        "winRate": 0.5825,
-        "wins": 5825,
-        "losses": 4143,
-        "draws": 32,
+        "score": 2.4528959999999986,
+        "winRate": 0.8163,
+        "wins": 8163,
+        "losses": 1796,
+        "draws": 41,
         "games": 10000
       },
       "mimicAggro": {

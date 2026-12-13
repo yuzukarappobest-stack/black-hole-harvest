@@ -1738,6 +1738,7 @@
     if(cpuAquaticBossActive()&&String(text||'').includes('逆立ち返しで場に出す相手のエサ')){
       return [...list].sort((a,b)=>cpuAquaticOpponentBaitDanger(a)-cpuAquaticOpponentBaitDanger(b))[0]||null;
     }
+    if(cpuHercDevActive()&&String(text||'').includes('場に出すエサの虫'))return cpuHercTempChoices(list)[0]||null;
     if(cpuAquaticBossActive()&&String(text||'').includes('場に出すエサの虫')){
       return cpuAquaticBestTempBait(list);
     }
@@ -1895,7 +1896,7 @@
       let chosen=null;
       if(side==='cpu'){
         const snakeEyeColorCounts=new Map(['red','blue','green'].map(col=>[col,choices.filter(x=>baitCardColor(x)===col).length]));
-        chosen=cpuAquaticBossActive()?cpuAquaticSnakeEye(choices):[...choices].sort((a,b)=>(snakeEyeColorCounts.get(baitCardColor(a))||99)-(snakeEyeColorCounts.get(baitCardColor(b))||99))[0]||null;
+        chosen=(cpuAquaticBossActive()||cpuHercDevActive())?cpuAquaticSnakeEye(choices):[...choices].sort((a,b)=>(snakeEyeColorCounts.get(baitCardColor(a))||99)-(snakeEyeColorCounts.get(baitCardColor(b))||99))[0]||null;
       }else chosen=await chooseOwnedInstance(side,'裏向きにする相手のエサを選んでください。',choices);
       if(chosen){chosen.faceDown=true;log(`＜蛇の目＞ 「${def(chosen).name}」を裏向きにした。`);}
       return;
@@ -4875,7 +4876,7 @@
         }
       }
 
-      if(cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()){
+      if(cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()){
         const shot=await cpuKingFindShot();
         if(shot){const prev=cpuKingShotProbe;cpuKingShotProbe=true;try{acted=await cpuExecuteDeepSearchAction(shot);}finally{cpuKingShotProbe=prev;}if(acted){render();continue;}}
       }
@@ -4889,7 +4890,7 @@
       }
 
       if(mode==='veryStrong'){
-        const deepAction=cpuAquaticBossActive()?await cpuAquaticPlanAction():await cpuDeepSearchChooseAction();
+        const deepAction=(cpuAquaticBossActive()||cpuHercDevActive())?await cpuAquaticPlanAction():await cpuDeepSearchChooseAction();
         if(deepAction){
           acted=await cpuExecuteDeepSearchAction(deepAction);
           if(acted){render();continue;}
@@ -5499,7 +5500,7 @@
       faceUpBait('cpu').filter(x=>def(x).type==='insect'&&def(x).color==='red').length*6-
       field.filter(fc=>fc.temporaryDestroyTurn===state.turnSeq).reduce((v,fc)=>v+cpuFieldThreat(fc,'cpu')*1.7,0);
   }
-  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive();}
+  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive();}
   function cpuColorDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
   function cpuColorDevAce(x){return passiveOfInst(x)?.type==='colorBlessing';}
   function cpuColorDevMissing(){const colors=distinctFaceUpInsectBaitColors('cpu');return new Set(['red','green','blue','colorless'].filter(x=>!colors.has(x)));}
@@ -5782,6 +5783,7 @@
     return p;
   }
   function cpuHandTempSummonTarget(excludeUid=null){
+    if(cpuHercDevActive())return cpuHercTempChoices(state.cpu.hand,excludeUid)[0]||null;
     if(cpuArmyDevActive())return cpuArmyTamaChoices(excludeUid)[0]||null;
     const arch=cpuDeckArchetype();
     const insects=state.cpu.hand.filter(x=>x.uid!==excludeUid&&def(x).type==='insect');
@@ -5829,6 +5831,7 @@
     return [...candidates].sort((a,b)=>immediateValue(b)-immediateValue(a))[0]||null;
   }
   function cpuShouldUseHandTempSummon(spellInst){
+    if(cpuHercDevActive())return !!cpuHercTempChoices(state.cpu.hand,spellInst?.uid||null).length;
     if(cpuArmyDevActive())return !!cpuArmyTamaChoices(spellInst?.uid||null).length;
     const target=cpuHandTempSummonTarget(spellInst?.uid||null);
     if(!target)return false;
@@ -5872,6 +5875,7 @@
     return ready+1>=hitsNeeded;
   }
   function cpuShouldUseBaitTempSummon(){
+    if(cpuHercDevActive())return !!cpuHercTempChoices(faceUpBait('cpu')).length;
     if(cpuMimicDevActive())return cpuMimicFlashChoices().length>0;
     if(cpuKingActive())return cpuKingFlashChoices().length>0;
     const list=faceUpBait('cpu').filter(x=>def(x).type==='insect');
@@ -5899,6 +5903,37 @@
     return true;
   }
 
+  function cpuHercDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='hercules';}
+  function cpuHercTempChoices(list,exclude=null){
+    const opp=attackableTargets('cpu'),ready=cpuReadyAttackCount();
+    const lethal=!fieldActive('player').length&&ready+1>=state.player.territory.length+1;
+    const canKill=t=>fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc)).some(fc=>availableAttacks('cpu',fc).some(a=>usableAttack('cpu',fc,a)&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&attackTargetsForTechnique('cpu',a).includes(t)&&cpuColorDevDamage(fc,a,t)>=maxHp(t)-t.damage));
+    return list.filter(x=>x.uid!==exclude&&def(x).type==='insect'&&def(x).passive?.type!=='cannotAttack').filter(x=>{
+      const c=def(x);if(lethal||cpuKingShotProbe)return true;
+      if(!opp.length)return false;
+      if(c.id===34)return opp.some(t=>!canKill(t)&&(maxHp(t)-t.damage>=700||ready>=1));
+      return c.cost>=3&&opp.some(t=>!canKill(t)&&cpuMaxPrintedAttack(c)*weaknessMultiplier(c.color,effectiveColor(t))>=maxHp(t)-t.damage);
+    }).sort((a,b)=>Number(b.cardId===34)*36+cpuMaxPrintedAttack(def(b))/70+def(b).cost*2-Number(a.cardId===34)*36-cpuMaxPrintedAttack(def(a))/70-def(a).cost*2);
+  }
+  function cpuHercBait(hand,baseline){
+    const n=state.cpu.bait.length,opp=fieldActive('player');
+    const rank=x=>{const c=def(x),copies=hand.filter(y=>y.cardId===x.cardId).length;
+      let v=cpuCardKeepValue(x);
+      if(c.id===34)v+=copies>1?0:22;
+      if(c.passive?.type==='flyOut'&&c.cost>=3)v-=12;
+      if(c.passive?.type==='snakeEye'||c.id===527)v+=n<4?14:4;
+      if(c.cost===1&&c.type==='insect')v+=n<3?10:3;
+      if(c.effect==='handTempSummon'||c.effect==='baitTempSummon')v+=9;
+      if(c.effect==='bloodPact')v+=10;
+      if(copies>1)v-=5;
+      return v;
+    };
+    const best=[...hand].sort((a,b)=>rank(a)-rank(b))[0];
+    if(!best)return null;
+    if(n<3&&!baseline)return best;
+    if(baseline&&rank(best)+8<rank(baseline))return best;
+    return baseline;
+  }
   function cpuAquaticBossActive(){
     return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='aquatic';
   }
@@ -7195,6 +7230,7 @@
       const allAttacks=availableAttacks(side,fc);
       const attacks=allAttacks.filter(a=>!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&usableAttack(side,fc,a));
       for(const attack of attacks){
+        if(side==='cpu'&&cpuHercDevActive()&&attack.effect==='bounceOnce'&&!attackableTargets('cpu').length)continue;
         if(side==='cpu'&&cpuColorDevActive()&&!cpuColorDevAttackAllowed(fc,attack))continue;
         const attackIndex=cpuAdvancedAttackSearch()?allAttacks.indexOf(attack):fieldDef(fc).attacks.indexOf(attack);
         let targets=attackTargetsForTechnique(side,attack);
@@ -7559,7 +7595,7 @@
     const best=ranked[0];
     if(!best)return chooseBaitCPUSmart(hand,'veryStrong');
     const baseline=best.uid==null?null:hand.find(x=>x.uid===best.uid)||chooseBaitCPUSmart(hand,'veryStrong');
-    return cpuAquaticBossActive()?cpuAquaticChooseEngineBait(hand,baseline):baseline;
+    return cpuAquaticBossActive()?cpuAquaticChooseEngineBait(hand,baseline):cpuHercDevActive()?cpuHercBait(hand,baseline):baseline;
   }
   async function cpuExecuteDeepSearchAction(action){
     if(!action)return false;

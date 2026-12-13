@@ -21,35 +21,35 @@
         "games": 10000
       },
       "armyAnt": {
-        "score": 2.032147999999998,
-        "winRate": 0.6758,
-        "wins": 6758,
-        "losses": 3167,
-        "draws": 75,
+        "score": 2.311667999999997,
+        "winRate": 0.7691,
+        "wins": 7691,
+        "losses": 2241,
+        "draws": 68,
         "games": 10000
       },
       "hercules": {
-        "score": 2.6970600000000107,
-        "winRate": 0.8951,
-        "wins": 8951,
-        "losses": 971,
-        "draws": 78,
+        "score": 2.70893200000001,
+        "winRate": 0.8991,
+        "wins": 8991,
+        "losses": 929,
+        "draws": 80,
         "games": 10000
       },
       "sumatra": {
-        "score": 2.8711480000000056,
-        "winRate": 0.9548,
-        "wins": 9548,
-        "losses": 407,
-        "draws": 45,
+        "score": 2.883668000000007,
+        "winRate": 0.9592,
+        "wins": 9592,
+        "losses": 371,
+        "draws": 37,
         "games": 10000
       },
       "bee": {
-        "score": 1.7130880000000002,
-        "winRate": 0.57,
-        "wins": 5700,
-        "losses": 4262,
-        "draws": 38,
+        "score": 1.7500840000000006,
+        "winRate": 0.5825,
+        "wins": 5825,
+        "losses": 4143,
+        "draws": 32,
         "games": 10000
       },
       "mimicAggro": {

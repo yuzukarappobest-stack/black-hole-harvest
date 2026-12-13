@@ -5794,21 +5794,37 @@
 
   function cpuHercDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='hercules';}
   function cpuHercTempChoices(list,exclude=null){
-    const opp=attackableTargets('cpu'),ready=cpuReadyAttackCount();
-    const lethal=!fieldActive('player').length&&ready+1>=state.player.territory.length+1;
+    const s=state.cpu,opp=attackableTargets('cpu'),ready=cpuReadyAttackCount(),need=state.player.territory.length+1;
+    const armor=s.hand.some(y=>def(y).effect==='substituteArmor')&&s.cost>=2;
+    const lethal=!fieldActive('player').length&&ready+1>=need;
     const canKill=t=>fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc)).some(fc=>availableAttacks('cpu',fc).some(a=>usableAttack('cpu',fc,a)&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&attackTargetsForTechnique('cpu',a).includes(t)&&cpuColorDevDamage(fc,a,t)>=maxHp(t)-t.damage));
-    return list.filter(x=>x.uid!==exclude&&def(x).type==='insect'&&def(x).passive?.type!=='cannotAttack').filter(x=>{
-      const c=def(x);if(lethal||cpuKingShotProbe)return true;
-      if(!opp.length)return false;
-      if(c.id===34)return opp.some(t=>!canKill(t)&&(maxHp(t)-t.damage>=700||ready>=1));
-      return c.cost>=3&&opp.some(t=>!canKill(t)&&cpuMaxPrintedAttack(c)*weaknessMultiplier(c.color,effectiveColor(t))>=maxHp(t)-t.damage);
-    }).sort((a,b)=>Number(b.cardId===34)*36+cpuMaxPrintedAttack(def(b))/70+def(b).cost*2-Number(a.cardId===34)*36-cpuMaxPrintedAttack(def(a))/70-def(a).cost*2);
+    const rank=x=>{
+      const c=def(x);
+      let best=-100;
+      for(const t of opp){
+        const hp=maxHp(t)-t.damage,m=hasAttachment(t,'noWeakness')?1:weaknessMultiplier(c.color,effectiveColor(t));
+        const dmg=cpuMaxPrintedAttack(c)*m;
+        let gain=(dmg>=hp?32+cpuFieldThreat(t,'player'):dmg/hp*9)-(canKill(t)?22:0);
+        if(c.id===34||c.id===331)gain=Math.max(gain,(!canKill(t)?32:5)+cpuFieldThreat(t,'player')+(ready>=1?10:0));
+        best=Math.max(best,gain);
+      }
+      if(!opp.length)best=lethal?65:armor&&c.cost>=4?25:-100;
+      if(armor&&c.cost>=4)best+=15+c.hp/250;
+      if(c.id===601&&s.hand.some(y=>def(y).effect==='substituteArmor'))best+=8;
+      if(c.id===602&&state.player.hand.length>=5&&!opp.length)best+=12;
+      if(c.cost<=2&&!lethal&&!cpuKingShotProbe)best-=35;
+      if(effectiveCardCost('cpu',x)<=s.cost&&s.hand.includes(x)&&!lethal&&!cpuKingShotProbe)best-=12;
+      return best;
+    };
+    return list.filter(x=>x.uid!==exclude&&def(x).type==='insect'&&def(x).passive?.type!=='cannotAttack').filter(x=>lethal||cpuKingShotProbe||rank(x)>=25).sort((a,b)=>rank(b)-rank(a)||def(b).cost-def(a).cost);
   }
   function cpuHercBait(hand,baseline){
     const n=state.cpu.bait.length,opp=fieldActive('player');
     const rank=x=>{const c=def(x),copies=hand.filter(y=>y.cardId===x.cardId).length;
       let v=cpuCardKeepValue(x);
-      if(c.id===34)v+=copies>1?0:22;
+      if(c.id===34)v+=copies>1?0:17;
+      if([61,62].includes(c.id)){const partner=c.id===61?62:61;if(hand.some(y=>y.cardId===partner)||fieldActive('cpu').some(fc=>fc.inst.cardId===partner))v+=18;}
+      if(c.effect==='substituteArmor'||c.effect==='intercept800'||c.effect==='addTerritory')v+=7;
       if(c.passive?.type==='flyOut'&&c.cost>=3)v-=12;
       if(c.passive?.type==='snakeEye'||c.id===527)v+=n<4?14:4;
       if(c.cost===1&&c.type==='insect')v+=n<3?10:3;
@@ -6087,6 +6103,15 @@
     }
     return risk;
   }
+  function cpuHercControlValue(){
+    if(state.over)return state.winner==='cpu'?100000:state.winner==='player'?-100000:0;
+    const s=state.cpu,o=state.player,own=fieldActive('cpu'),opp=fieldActive('player');
+    const perm=own.filter(fc=>fc.temporaryDestroyTurn!==state.turnSeq||hasAttachment(fc,'substituteArmor'));
+    const val=(fc,side)=>{const c=fieldDef(fc),atk=Math.max(0,...availableAttacks(side,fc).filter(a=>usableAttack(side,fc,a)&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))).map(a=>attackPower(side,fc,a)));return 13+Math.max(0,maxHp(fc)-fc.damage)/100+atk/75+(hasAttachment(fc,'substituteArmor')?10:0)+(c.id===34&&!fc.usedAttacks.has('ヘラクレス投げ')?5:0)+(passiveOfField(fc)?.type==='batesMimic'?4:0);};
+    const pair=s.hand.some(x=>x.cardId===61)&&s.hand.some(x=>x.cardId===62)?5:0;
+    const imminent=!perm.length&&opp.length>=s.territory.length+1?60:0;
+    return (s.territory.length-o.territory.length)*36+perm.reduce((n,fc)=>n+val(fc,'cpu'),0)-opp.reduce((n,fc)=>n+val(fc,'player'),0)+Math.min(s.bait.length,6)*3+s.hand.length*5-o.hand.length*2+pair+s.cost*.4-imminent-cpuAquaticCounterRisk(perm,opp)*.65-state.player.bait.filter(x=>!x.faceDown).reduce((n,x)=>n+(def(x).passive?.type==='emperorBait'?12:3),0);
+  }
   function cpuAquaticPlanValue(){
     if(state.over)return state.winner==='cpu'?100000:state.winner==='player'?-100000:0;
     const s=state.cpu,o=state.player,own=fieldActive('cpu'),opp=fieldActive('player');
@@ -6108,7 +6133,7 @@
         for(const action of actions){
           if(cpuSearchNow()>=deadline)return best?.first||null;
           const snap=await cpuSearchBranch(node.snap,action,'cpu');if(!snap)continue;
-          const score=cpuSearchWithSnapshot(snap,cpuAquaticPlanValue);
+          const score=cpuSearchWithSnapshot(snap,cpuHercDevActive()?cpuHercControlValue:cpuAquaticPlanValue);
           const rec={snap,first:node.first||action,score};
           if(!best||score>best.score)best=rec;
           const k=cpuSearchActionKey(rec.first);if(!finalists.has(k)||score>finalists.get(k).score)finalists.set(k,rec);
@@ -6129,7 +6154,7 @@
         for(const a of acts){
           if(cpuSearchNow()>=deadline)break;
           const child=await cpuSearchBranch(st,a,'player');
-          if(child)worst=Math.min(worst,cpuSearchWithSnapshot(child,cpuAquaticPlanValue));
+          if(child)worst=Math.min(worst,cpuSearchWithSnapshot(child,cpuHercDevActive()?cpuHercControlValue:cpuAquaticPlanValue));
         }
       }
       const score=rec.score*.7+worst*.3;

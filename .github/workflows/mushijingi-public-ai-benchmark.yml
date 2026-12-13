@@ -1,0 +1,27 @@
+name: Mushijingi 450-game public AI benchmark
+on:
+  push:
+    branches: ['benchmark/mushijingi-public-ai-450-20261213']
+    paths: ['.github/workflows/mushijingi-public-ai-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  round-robin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        start: [0, 9, 18, 27, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run 90 games
+        run: node benchmarks/mushijingi-public-ai.cjs ${{ matrix.start }} $((${{ matrix.start }} + 9))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: round-robin-${{ matrix.start }}
+          path: benchmark-*.json

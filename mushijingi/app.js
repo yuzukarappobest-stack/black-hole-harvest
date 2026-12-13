@@ -5076,7 +5076,7 @@
     const s=state.cpu,n=s.bait.length,flash=hand.some(x=>def(x).effect==='baitTempSummon'),mantis=faceUpBait('cpu').some(x=>x.cardId===1),opp=fieldActive('player');
     const rank=x=>{
       const c=def(x),copies=hand.filter(y=>y.cardId===x.cardId).length;
-      if(x.cardId===1)return (mantis?55:flash?95:75)-(n===0&&hand.some(y=>y.cardId===99)?0:0);
+      if(x.cardId===1)return (mantis?55:flash?95:75);
       if(x.cardId===2)return 50;
       if(c.effect==='bloodPact')return copies>1?25:-100;
       if(c.effect==='baitTempSummon')return copies>1&&mantis?15:-110;
@@ -5129,7 +5129,7 @@
       if(!opp.length&&ready.length+1>=o.territory.length+1)return true;
       if(x.cardId===1&&opp.length>0&&opp.some(t=>!cpuMimicCheapKill(t))&&(fieldActive('cpu').length>0||opp.some(t=>600*weaknessMultiplier(def(x).color,effectiveColor(t))>=maxHp(t)-t.damage)))return true;
       if((x.cardId===240||x.cardId===527)&&!opp.length&&faceUpBait('player').some(y=>def(y).passive?.type==='emperorBait'&&(x.cardId!==527||def(y).color==='blue')))return true;
-      return opp.some(t=>!cpuMimicCheapKill(t)&&cpuMaxPrintedAttack(def(x))*weaknessMultiplier(def(x).color,effectiveColor(t))>=maxHp(t)-t.damage);
+      return x.cardId!==1&&opp.some(t=>!cpuMimicCheapKill(t)&&cpuMaxPrintedAttack(def(x))*weaknessMultiplier(def(x).color,effectiveColor(t))>=maxHp(t)-t.damage);
     }).sort((a,b)=>score(b)-score(a));
   }
   function cpuMimicBloodTargets(inst){

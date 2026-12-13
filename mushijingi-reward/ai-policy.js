@@ -13,11 +13,11 @@
     "spellTauntMode": true,
     "matchups": {
       "aquatic": {
-        "score": 2.829864000000002,
-        "winRate": 0.9416,
-        "wins": 9416,
-        "losses": 544,
-        "draws": 40,
+        "score": 1.9469400000000017,
+        "winRate": 0.6463,
+        "wins": 6463,
+        "losses": 3443,
+        "draws": 94,
         "games": 10000
       },
       "armyAnt": {

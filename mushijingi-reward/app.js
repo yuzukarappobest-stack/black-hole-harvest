@@ -313,6 +313,7 @@
     });
   }
   function log(text){
+    cpuObservePublic();
     if(cpuSearchActive())return;
     state.log.unshift(text);
     state.log=state.log.slice(0,80);
@@ -1200,7 +1201,9 @@
   }
 
   function render(){
-    if(cpuSearchActive()||!state)return;
+    if(!state)return;
+    cpuObservePublic();
+    if(cpuSearchActive())return;
     const p=state.player,c=state.cpu;
     $('playerDeckName').textContent=toHiraganaKids(p.deckName);
     $('cpuDeckName').textContent=toHiraganaKids(c.deckName);
@@ -4845,6 +4848,7 @@
 
   async function cpuTurnSmart(mode){
     if(state.over)return;
+    cpuObservePublic();
     const s=state.cpu;
     cpuSearchDecisionIndex=0;
     message(cpuAquaticBossActive()?'CPU（水生ボスAI）が考えています…':`CPU（${cpuDifficultyLabel(mode)}）が考えています…`);
@@ -5917,11 +5921,11 @@
 
   function cpuCounterDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorCounter';}
   function cpuCounterEngineWeight(){
-    const k=state.player.deckKey;
-    return ['metaColorBlessing','metaKing','metaAquatic','metaSumatra3Color'].includes(k)?1.25:k==='metaBee'||k==='metaArmyAnt'?0.8:0.45;
+    const k=cpuOpponentArchetype();
+    return ['metaColorBlessing','metaKing','metaAquatic','metaSumatra3Color'].includes(k)?1.25:k==='metaBee'||k==='metaArmyAnt'?0.8:k==='unknown'?0.75:0.45;
   }
   function cpuCounterFlipScore(x){
-    const c=def(x),col=baitCardColor(x),all=faceUpBait('player'),n=all.filter(y=>def(y).type==='insect'&&baitCardColor(y)===col).length,k=state.player.deckKey;
+    const c=def(x),col=baitCardColor(x),all=faceUpBait('player'),n=all.filter(y=>def(y).type==='insect'&&baitCardColor(y)===col).length,k=cpuOpponentArchetype();
     let v=(c.type==='insect'?5:0)+(c.type==='insect'&&n===1?18:0)+c.cost*.5;
     if(c.passive?.type==='emperorBait')v+=65;
     if(k==='metaColorBlessing'||k==='metaSumatra3Color')v+=n===1&&c.type==='insect'?32:0;
@@ -5957,7 +5961,7 @@
   }
   function cpuCounterValue(){
     if(state.over)return state.winner==='cpu'?100000:state.winner==='player'?-100000:0;
-    const s=state.cpu,o=state.player,own=fieldActive('cpu'),opp=fieldActive('player'),k=o.deckKey;
+    const s=state.cpu,o=state.player,own=fieldActive('cpu'),opp=fieldActive('player'),k=cpuOpponentArchetype();
     const perm=own.filter(fc=>fc.temporaryDestroyTurn!==state.turnSeq||hasAttachment(fc,'substituteArmor'));
     const val=(fc,side)=>{const atk=Math.max(0,...availableAttacks(side,fc).filter(a=>usableAttack(side,fc,a)&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))).map(a=>attackPower(side,fc,a)));
       return 13+Math.max(0,maxHp(fc)-fc.damage)/110+atk/85+(passiveOfField(fc)?.type==='batesMimic'?5:0)+(hasAttachment(fc,'substituteArmor')?10:0);};
@@ -6343,7 +6347,7 @@
     return [...ats].sort((a,b)=>cpuAttackOptionScore(fc,b,'veryStrong')-cpuAttackOptionScore(fc,a,'veryStrong'))[0];
   }
   function cpuAquaticSnakeEye(choices){
-    const key=state.player.deckKey,seen=faceUpBait('player'),colors=new Map(['red','blue','green'].map(c=>[c,seen.filter(x=>baitCardColor(x)===c).length]));
+    const key=cpuOpponentArchetype(),seen=faceUpBait('player'),colors=new Map(['red','blue','green'].map(c=>[c,seen.filter(x=>baitCardColor(x)===c).length]));
     const score=x=>{const c=baitCardColor(x),n=colors.get(c)||0,p=def(x).passive?.type;
       let value=n===1?9:2;
       if(key==='metaKing'||seen.some(y=>def(y).passive?.type==='emperorBait'))value+=(p==='emperorBait'?45:0)+(n===1?12:0);
@@ -7215,59 +7219,168 @@
       return ((t^(t>>>14))>>>0)/4294967296;
     };
   }
+  // Public-information opponent model. Never consult the opponent's selected deck
+  // or the identities of unrevealed cards. Public memories belong to the match state
+  // so speculative search branches cannot change the real match's observations.
+  function cpuObservePublic(st=state){
+    if(!st?.player||!st?.cpu)return;
+    const prior={player:st.player.publicTracked||{},cpu:st.cpu.publicTracked||{}};
+    for(const side of ['player','cpu']){
+      const ss=st[side];ss.publicSeen=ss.publicSeen||{};ss.publicTracked={};
+    }
+    const record=(inst,side,visible,zone)=>{
+      if(!inst)return;
+      const owner=inst.owner==='cpu'||inst.owner==='player'?inst.owner:side;
+      const old=prior[side][inst.uid]||prior[other(side)][inst.uid];
+      const id=visible?inst.cardId:old?.id;
+      if(id==null||!cards[id])return;
+      if(visible)st[owner].publicSeen[inst.uid]=id;
+      st[side].publicTracked[inst.uid]={id,zone};
+    };
+    for(const side of ['player','cpu']){
+      const ss=st[side];
+      for(const fc of ss.field){record(fc.inst,side,!fc.hidden,'field');for(const a of fc.attachments||[])record(a,side,!fc.hidden,'attachment');}
+      for(const x of ss.bait)record(x,side,!x.faceDown,'bait');
+      for(const x of ss.discard)record(x,side,!x.discardFaceDown,'discard');
+      for(const x of ss.territory)if(x.faceUpTerritory)record(x,side,true,'territory');
+    }
+  }
+  function cpuOpponentEvidence(st=state){
+    const ids={...(st.player.publicSeen||{})};
+    const add=(x,side)=>{if(x&&(x.owner||side)==='player')ids[x.uid]=x.cardId;};
+    for(const side of ['player','cpu']){
+      const ss=st[side];
+      for(const fc of ss.field)if(!fc.hidden){add(fc.inst,side);for(const a of fc.attachments||[])add(a,side);}
+      for(const x of ss.bait)if(!x.faceDown)add(x,side);
+      for(const x of ss.discard)if(!x.discardFaceDown)add(x,side);
+      for(const x of ss.territory)if(x.faceUpTerritory)add(x,side);
+    }
+    return Object.values(ids).filter(id=>cards[id]).sort((a,b)=>a-b);
+  }
+  function cpuOpponentSignals(st=state){
+    const scores={metaColorBlessing:0,metaKing:0,metaAquatic:0,metaSumatra3Color:0,metaArmyAnt:0,metaBee:0,metaTermite:0,metaMimicAggro:0,metaHercules:0,metaColorCounter:0};
+    for(const id of cpuOpponentEvidence(st)){
+      const c=cards[id],p=c.passive?.type;
+      if(p==='colorBlessing'){scores.metaColorBlessing+=id===719?5:2;scores.metaSumatra3Color+=1;}
+      if(p==='emperorBait'||p==='king')scores.metaKing+=6;
+      if(p==='aquaticCost'||p==='sapCost')scores.metaAquatic+=5;
+      if(p==='sumatraNature')scores.metaSumatra3Color+=8;
+      if(p==='militaryLink')scores.metaArmyAnt+=6;
+      if(id===701)scores.metaBee+=8;else if([703,702].includes(id))scores.metaBee+=3;
+      if(p==='colony')scores.metaTermite+=6;
+      if(p==='batesMimic'||p==='mimic'||p==='thornMimic')scores.metaMimicAggro+=2;
+      if(id===34)scores.metaHercules+=6;
+      if([240,527,829,518].includes(id))scores.metaColorCounter+=id===518?3:1;
+      if(id===443)scores.metaColorCounter+=5;
+    }
+    const ranked=Object.entries(scores).sort((a,b)=>b[1]-a[1]);
+    const [key,best]=ranked[0];
+    const second=ranked[1][1];
+    const confidence=best>=3?Math.min(.95,best/(best+second+3)):0;
+    return {key:best>=3&&best>second?key:'unknown',confidence,scores};
+  }
+  function cpuOpponentArchetype(st=state){return cpuOpponentSignals(st).key;}
+  // Built-in deck lists are public reference archetypes, not the selected deck.
+  // Sample a mixture of those priors and the entire public card catalogue so
+  // custom decks remain possible. No template is selected by the opponent ID.
+  let cpuOpponentReferenceModel=null;
+  function cpuOpponentReference(){
+    if(cpuOpponentReferenceModel)return cpuOpponentReferenceModel;
+    const templates=Object.entries(decks).filter(([key,d])=>key.startsWith('meta')&&Array.isArray(d.ids)&&d.ids.length===20).map(([key,d])=>({key,ids:[...d.ids]}));
+    const common=new Map();
+    for(const t of templates)for(const id of t.ids)common.set(id,(common.get(id)||0)+1);
+    const catalogue=Object.values(cards).filter(c=>c&&c.id!=null);
+    cpuOpponentReferenceModel={templates,common,catalogue};
+    return cpuOpponentReferenceModel;
+  }
   function cpuSearchPublicFingerprint(st){
-    const unit=u=>[u.inst?.cardId,u.damage,u.attacked?1:0,u.hidden?1:0,(u.attachments||[]).map(a=>a.cardId).join('.')].join(':');
+    const unit=(u,side)=>[side==='player'&&u.hidden?(st.player.publicTracked?.[u.inst.uid]?.id??'?'):u.inst?.cardId,u.damage,u.attacked?1:0,u.hidden?1:0,u.hidden&&side==='player'?'?':(u.attachments||[]).map(a=>a.cardId).join('.')].join(':');
     const visible=z=>z.filter(x=>!x.faceDown&&!x.discardFaceDown).map(x=>x.cardId).join('.');
     return [
       st.turnSeq,st.turnNo,st.turn,st.phase,
       st.cpu.hand.map(x=>x.cardId).join('.'),
-      st.cpu.field.map(unit).join('|'),st.player.field.map(unit).join('|'),
+      st.cpu.field.map(x=>unit(x,'cpu')).join('|'),st.player.field.map(x=>unit(x,'player')).join('|'),
       visible(st.cpu.bait),visible(st.player.bait),
       visible(st.cpu.discard),visible(st.player.discard),
       st.cpu.territory.length,st.player.territory.length,
       st.cpu.bait.length,st.player.bait.length,
-      st.player.hand.length,st.player.deck.length
+      st.player.hand.length,st.player.deck.length,
+      cpuOpponentEvidence(st).join('.')
     ].join('/');
   }
   function cpuSearchKnownOpponentCardIds(st){
     const ids=[];
-    for(const fc of st.player.field)ids.push(fc.inst.cardId);
-    for(const x of st.player.bait)if(!x.faceDown)ids.push(x.cardId);
-    for(const x of st.player.discard)if(!x.discardFaceDown)ids.push(x.cardId);
-    for(const x of st.player.territory)if(x.faceUpTerritory)ids.push(x.cardId);
+    const add=(x,side,id)=>{if(x&&(x.owner||side)==='player'&&id!=null)ids.push(id);};
+    for(const side of ['player','cpu']){
+      const ss=st[side];
+      for(const fc of ss.field){
+        add(fc.inst,side,fc.hidden?ss.publicTracked?.[fc.inst.uid]?.id:fc.inst.cardId);
+        if(!fc.hidden)for(const a of fc.attachments||[])add(a,side,a.cardId);
+      }
+      for(const x of ss.bait)add(x,side,x.faceDown?ss.publicTracked?.[x.uid]?.id:x.cardId);
+      for(const x of ss.discard)add(x,side,x.discardFaceDown?ss.publicTracked?.[x.uid]?.id:x.cardId);
+      for(const x of ss.territory)if(x.faceUpTerritory)add(x,side,x.cardId);
+    }
     return ids;
-  }
-  function cpuSearchRemoveOneId(list,id){
-    const i=list.indexOf(id);if(i>=0)list.splice(i,1);
   }
   function cpuSearchDeterminizeOpponent(base,sampleIndex=0){
     const st=cpuSearchCloneState(base);
-    const deckDef=resolveDeckDefinition(st.player.deckKey);
-    if(!deckDef||!Array.isArray(deckDef.ids)||!deckDef.ids.length)return st;
-
-    let pool=[...deckDef.ids];
-    if(deckDef.randomCount&&pool.length>Number(deckDef.randomCount||20)){
-      const rng0=cpuSearchRng(cpuSearchHashString(cpuSearchPublicFingerprint(st)+':deck:'+sampleIndex));
-      pool=[...pool].sort(()=>rng0()-.5).slice(0,Number(deckDef.randomCount||20));
+    cpuObservePublic(st);
+    const evidence=cpuOpponentEvidence(st),signals=cpuOpponentSignals(st),model=cpuOpponentReference();
+    const rng=cpuSearchRng(cpuSearchHashString(cpuSearchPublicFingerprint(st)+':hidden-v3:'+sampleIndex));
+    // Bayesian-style soft weighting by publicly observed cards, including an
+    // explicit unknown/custom hypothesis. Shared cards are weak evidence.
+    const weights=model.templates.map(t=>{
+      let match=0;
+      for(const id of new Set(evidence))if(t.ids.includes(id))match+=1.2/Math.sqrt(model.common.get(id)||1);
+      return Math.exp(Math.min(5,match+(signals.scores[t.key]||0)*.18));
+    });
+    const total=weights.reduce((a,b)=>a+b,0),unknownWeight=Math.max(3,total*.22);
+    let pick=rng()*(total+unknownWeight),template=null;
+    for(let i=0;i<weights.length;i++){pick-=weights[i];if(pick<0){template=model.templates[i];break;}}
+    const known=cpuSearchKnownOpponentCardIds(st),counts=new Map();
+    for(const id of known)counts.set(id,(counts.get(id)||0)+1);
+    const hidden=[];
+    for(const x of st.player.hand)hidden.push({inst:x});
+    for(const x of st.player.deck)hidden.push({inst:x});
+    for(const x of st.player.territory)if(!x.faceUpTerritory)hidden.push({inst:x});
+    for(const [zone,flag] of [['bait','faceDown'],['discard','discardFaceDown']])for(const x of st.player[zone])if(x[flag]){
+      const id=st.player.publicTracked?.[x.uid]?.id;
+      if(id!=null)x.cardId=id;else hidden.push({inst:x});
     }
-    for(const id of cpuSearchKnownOpponentCardIds(st))cpuSearchRemoveOneId(pool,id);
-    if(!pool.length)pool=[...deckDef.ids];
-
-    const rng=cpuSearchRng(cpuSearchHashString(cpuSearchPublicFingerprint(st)+':hidden:'+sampleIndex));
-    for(let i=pool.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
-
-    const hidden=[
-      ...st.player.hand,
-      ...st.player.territory.filter(x=>!x.faceUpTerritory),
-      ...st.player.deck,
-      ...st.player.bait.filter(x=>x.faceDown),
-      ...st.player.discard.filter(x=>x.discardFaceDown)
-    ];
-    const fallback=[...deckDef.ids];
-    for(let i=0;i<hidden.length;i++){
-      const id=pool[i%pool.length]??fallback[i%fallback.length];
-      if(id!=null)hidden[i].cardId=id;
+    for(const fc of st.player.field)if(fc.hidden){
+      const id=st.player.publicTracked?.[fc.inst.uid]?.id;
+      if(id!=null)fc.inst.cardId=id;else hidden.unshift({inst:fc.inst,fc,egg:fc.queenHatchTurn>0});
     }
+    // Preserve only the public constraints on an unrevealed field card.
+    // A queen egg must be an eligible insect; a generic hidden unit must be an insect.
+    const eligible=(id,h)=>!!cards[id]&&(!h.fc||cards[id].type==='insect')&&(!h.egg||canQueenOvipositionSummon({cardId:id}))&&(counts.get(id)||0)<2;
+    const prior=template?template.ids: model.templates.flatMap(t=>t.ids);
+    const generic=model.catalogue.map(c=>c.id);
+    const pool=[...prior];
+    for(const id of known){const j=pool.indexOf(id);if(j>=0)pool.splice(j,1);}
+    for(const h of hidden){
+      let choices=(rng()<.20?generic:pool).filter(id=>eligible(id,h));
+      if(!choices.length)choices=generic.filter(id=>eligible(id,h));
+      if(!choices.length)choices=generic.filter(id=>!h.fc||cards[id].type==='insect');
+      const id=choices[Math.floor(rng()*choices.length)];
+      if(id==null)throw Error('No valid public-information sample');
+      const j=pool.indexOf(id);if(j>=0)pool.splice(j,1);
+      counts.set(id,(counts.get(id)||0)+1);
+      h.inst.cardId=id;
+      if(h.fc){
+        const fc=h.fc;
+        fc.runtime={overrides:{},modifiers:[]};fc.usedAttacks=new Set();
+        fc.mimicTurn=0;fc.diveTurn=0;fc.suppressKeywords=false;fc.baseKeywordSuppression=false;
+      }
+    }
+    // Own deck composition is known, but its shuffled order and face-down
+    // territory are not. Shuffle those unknown locations in the simulation too.
+    const ownUnknown=[...st.cpu.deck,...st.cpu.territory.filter(x=>!x.faceUpTerritory)];
+    const ownIds=ownUnknown.map(x=>x.cardId).sort((a,b)=>a-b);
+    for(let i=ownIds.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[ownIds[i],ownIds[j]]=[ownIds[j],ownIds[i]];}
+    ownUnknown.forEach((x,i)=>x.cardId=ownIds[i]);
+    st.player.deckKey='unknown';st.player.deckName='不明';st.opponentSampled=true;
     return st;
   }
   function cpuSearchWithSnapshot(snapshot,fn){
@@ -7339,6 +7452,7 @@
     return v;
   }
   function cpuSearchOpponentHandRisk(){
+    if(!state.opponentSampled)return Math.min(3,state.player.hand.length)*5;
     const vals=state.player.hand.map(x=>cpuSearchGenericCardThreat('player',x)).sort((a,b)=>b-a);
     return (vals[0]||0)*.55+(vals[1]||0)*.24+(vals[2]||0)*.1;
   }
@@ -7502,10 +7616,9 @@
   }
 
   function cpuSearchOpponentEngineNeedsRGB(){
-    const ss=state.player;
-    const all=[...ss.hand,...ss.deck,...ss.bait,...ss.discard,...ss.field.map(fc=>fc.inst)];
-    return all.some(inst=>['colorBlessing','sumatraNature'].includes(def(inst)?.passive?.type))||
-      all.some(inst=>def(inst)?.effect==='eternalCocoon');
+    const signal=cpuOpponentSignals();
+    return signal.scores.metaColorBlessing>=2||signal.scores.metaSumatra3Color>=3||
+      (state.opponentSampled&&state.player.hand.some(x=>['colorBlessing','sumatraNature'].includes(def(x)?.passive?.type)));
   }
   function cpuSearchOpponentBaitScore(inst){
     const c=def(inst),ss=state.player;
@@ -7519,7 +7632,7 @@
       if(c.passive?.type==='colorBlessing')desirability-=7;
     }
     if(isWaspFamilyInsect(c)){
-      const queenExists=[...ss.hand,...ss.deck,...ss.field.map(fc=>fc.inst)].some(x=>def(x)?.name==='オオスズメバチ（女王）');
+      const queenExists=cpuOpponentSignals().scores.metaBee>=3||(state.opponentSampled&&ss.hand.some(x=>x.cardId===701));
       if(queenExists&&c.name!=='オオスズメバチ（女王）')desirability+=7;
       if(c.name==='オオスズメバチ（女王）')desirability-=18;
     }

@@ -29,11 +29,11 @@
         "games": 10000
       },
       "hercules": {
-        "score": 2.70893200000001,
-        "winRate": 0.8991,
-        "wins": 8991,
-        "losses": 929,
-        "draws": 80,
+        "score": 1.7787799999999974,
+        "winRate": 0.5896,
+        "wins": 5896,
+        "losses": 4007,
+        "draws": 97,
         "games": 10000
       },
       "sumatra": {

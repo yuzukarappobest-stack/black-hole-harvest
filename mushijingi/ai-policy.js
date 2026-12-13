@@ -53,11 +53,11 @@
         "games": 10000
       },
       "mimicAggro": {
-        "score": 2.6058,
-        "winRate": 0.8686,
-        "wins": 8686,
-        "losses": 1314,
-        "draws": 0,
+        "score": 2.532072000000001,
+        "winRate": 0.8407,
+        "wins": 8407,
+        "losses": 1512,
+        "draws": 81,
         "games": 10000
       },
       "termite": {

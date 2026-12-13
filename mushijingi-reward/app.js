@@ -1706,6 +1706,7 @@
   async function chooseOwnedInstance(side,text,list){
     if(!list.length)return null;
     if(side==='player')return await chooseInstances(text,list);
+    if(cpuCounterDevActive()&&/裏向きにする.*エサ/.test(String(text)))return cpuCounterFlip(list);
     if(cpuArmyDevActive()){
       if(String(text).includes('エサにする手札'))return cpuArmyBait(list);
       if(String(text).includes('表向きにする赤のエサ'))return list.find(x=>isAntFamily(x))||list[0];
@@ -1900,7 +1901,7 @@
       let chosen=null;
       if(side==='cpu'){
         const snakeEyeColorCounts=new Map(['red','blue','green'].map(col=>[col,choices.filter(x=>baitCardColor(x)===col).length]));
-        chosen=(cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive())?cpuAquaticSnakeEye(choices):[...choices].sort((a,b)=>(snakeEyeColorCounts.get(baitCardColor(a))||99)-(snakeEyeColorCounts.get(baitCardColor(b))||99))[0]||null;
+        chosen=cpuCounterDevActive()?cpuCounterFlip(choices):(cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive())?cpuAquaticSnakeEye(choices):[...choices].sort((a,b)=>(snakeEyeColorCounts.get(baitCardColor(a))||99)-(snakeEyeColorCounts.get(baitCardColor(b))||99))[0]||null;
       }else chosen=await chooseOwnedInstance(side,'裏向きにする相手のエサを選んでください。',choices);
       if(chosen){chosen.faceDown=true;log(`＜蛇の目＞ 「${def(chosen).name}」を裏向きにした。`);}
       return;
@@ -3114,7 +3115,7 @@
       for(const bug of picks){removeHand(s,bug);await putInsectOnField(side,bug,{temporary:true,summonedBySpell:true});}
       log(`「女王蜂の匂い袋」で${picks.length}体を場に出した。`);
     }else if(c.effect==='bloodPact'){
-      const choices=side==='cpu'&&cpuMimicDevActive()?cpuMimicBloodTargets(inst):side==='cpu'&&cpuKingActive()?cpuKingBloodTargets(inst):side==='cpu'&&cpuAquaticBossActive()?cpuAquaticBloodTargets(inst):spellTargetCandidates(side,opp);if(!choices.length)return false;
+      const choices=side==='cpu'&&cpuMimicDevActive()?cpuMimicBloodTargets(inst):side==='cpu'&&cpuKingActive()?cpuKingBloodTargets(inst):side==='cpu'&&(cpuCounterDevActive()||cpuAquaticBossActive())?cpuAquaticBloodTargets(inst):spellTargetCandidates(side,opp);if(!choices.length)return false;
       target=side==='player'?await chooseField('破壊する相手の虫を選んでください。',choices,true):chooseBurnTargetCPU(choices);if(!target)return false;
       const normalCost=effectiveCardCost(side,inst);
       if(inst.prepaidUse){
@@ -3762,7 +3763,7 @@
         opts.push({value:null,title:'ここで終了',detail:''});
         const uid=await choose(opts,'裏向きにする相手のエサを選んでください。',title);
         if(uid===null)break;chosen=available.find(x=>x.uid===uid);
-      }else chosen=cpuColorDevActive()?cpuColorDevFlip(available):available[0];
+      }else chosen=cpuCounterDevActive()?cpuCounterFlip(available):cpuColorDevActive()?cpuColorDevFlip(available):available[0];
       if(!chosen)break;chosen.faceDown=true;left--;
       log(`「${def(chosen).name}」を裏向きのエサにした。`);
     }
@@ -3913,7 +3914,7 @@
         let use=true;
         if(side==='player')use=await confirmYesNo('相手のエサを1枚裏向きにしますか？','シロガネタックル');
         if(use){
-          const chosen=side==='player'?await chooseInstances('裏向きにする相手のエサを選んでください。',available):(cpuMimicDevActive()?cpuMimicFlip(available):cpuColorDevActive()?cpuColorDevFlip(available):available[0]);
+          const chosen=side==='player'?await chooseInstances('裏向きにする相手のエサを選んでください。',available):(cpuCounterDevActive()?cpuCounterFlip(available):cpuMimicDevActive()?cpuMimicFlip(available):cpuColorDevActive()?cpuColorDevFlip(available):available[0]);
           if(chosen){chosen.faceDown=true;log(`「${def(chosen).name}」を裏向きのエサにした。`);}
         }
       }
@@ -4880,7 +4881,7 @@
         }
       }
 
-      if(cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive()){
+      if(cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive()||cpuCounterDevActive()){
         const shot=await cpuKingFindShot();
         if(shot){const prev=cpuKingShotProbe;cpuKingShotProbe=true;try{acted=await cpuExecuteDeepSearchAction(shot);}finally{cpuKingShotProbe=prev;}if(acted){render();continue;}}
       }
@@ -4894,7 +4895,7 @@
       }
 
       if(mode==='veryStrong'){
-        const deepAction=(cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive())?await cpuAquaticPlanAction():await cpuDeepSearchChooseAction();
+        const deepAction=(cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive()||cpuCounterDevActive())?await cpuAquaticPlanAction():await cpuDeepSearchChooseAction();
         if(deepAction){
           acted=await cpuExecuteDeepSearchAction(deepAction);
           if(acted){render();continue;}
@@ -4950,7 +4951,8 @@
 
   function canUseHandCardCPU(inst){
     if(!canUseHandCard('cpu',inst))return false;
-    if(cpuAquaticBossActive()&&def(inst).effect==='bloodPact'&&!cpuAquaticBloodTargets(inst).length)return false;
+    if(cpuCounterDevActive()&&def(inst).effect==='silkwormGag'&&!cpuCounterGagUseful())return false;
+    if((cpuCounterDevActive()||cpuAquaticBossActive())&&def(inst).effect==='bloodPact'&&!cpuAquaticBloodTargets(inst).length)return false;
     if(cpuArmyDevActive()&&def(inst).effect==='allAttack500'&&!cpuArmyBuffUseful()&&!cpuKingShotProbe)return false;
     if(cpuMimicDevActive()&&def(inst).effect==='baitTempSummon'&&!cpuMimicFlashChoices().length)return false;
     if(cpuMimicDevActive()&&def(inst).effect==='bloodPact'&&!cpuMimicBloodTargets(inst).length)return false;
@@ -5504,7 +5506,7 @@
       faceUpBait('cpu').filter(x=>def(x).type==='insect'&&def(x).color==='red').length*6-
       field.filter(fc=>fc.temporaryDestroyTurn===state.turnSeq).reduce((v,fc)=>v+cpuFieldThreat(fc,'cpu')*1.7,0);
   }
-  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive();}
+  function cpuAdvancedAttackSearch(){return cpuColorDevActive()||cpuTermiteActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive()||cpuCounterDevActive();}
   function cpuColorDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorBlessing';}
   function cpuColorDevAce(x){return passiveOfInst(x)?.type==='colorBlessing';}
   function cpuColorDevMissing(){const colors=distinctFaceUpInsectBaitColors('cpu');return new Set(['red','green','blue','colorless'].filter(x=>!colors.has(x)));}
@@ -5913,6 +5915,61 @@
     return true;
   }
 
+  function cpuCounterDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorCounter';}
+  function cpuCounterEngineWeight(){
+    const k=state.player.deckKey;
+    return ['metaColorBlessing','metaKing','metaAquatic','metaSumatra3Color'].includes(k)?1.25:k==='metaBee'||k==='metaArmyAnt'?0.8:0.45;
+  }
+  function cpuCounterFlipScore(x){
+    const c=def(x),col=baitCardColor(x),all=faceUpBait('player'),n=all.filter(y=>def(y).type==='insect'&&baitCardColor(y)===col).length,k=state.player.deckKey;
+    let v=(c.type==='insect'?5:0)+(c.type==='insect'&&n===1?18:0)+c.cost*.5;
+    if(c.passive?.type==='emperorBait')v+=65;
+    if(k==='metaColorBlessing'||k==='metaSumatra3Color')v+=n===1&&c.type==='insect'?32:0;
+    if(k==='metaAquatic'&&col==='blue')v+=n%2===0?40:22;
+    if(k==='metaBee'&&canQueenOvipositionSummon(x))v+=c.cost>=4?48:12;
+    if(k==='metaArmyAnt'&&col==='red')v+=24;
+    return v;
+  }
+  function cpuCounterFlip(list){return [...list].sort((a,b)=>cpuCounterFlipScore(b)-cpuCounterFlipScore(a))[0]||null;}
+  function cpuCounterBait(hand,baseline){
+    const s=state.cpu,n=s.bait.length,dup=x=>hand.filter(y=>y.cardId===x.cardId).length;
+    const rank=x=>{const c=def(x);let v=cpuCardKeepValueBase(x);
+      if(c.id===443)v+=cpuCounterEngineWeight()*18+(fieldActive('cpu').some(fc=>fc.inst.cardId===443)?-16:0);
+      if([240,527,829].includes(c.id))v+=n<4?15:6;
+      if(c.passive?.type==='flyOut')v-=12;
+      if(c.passive?.type==='batesMimic')v+=n<3?8:2;
+      if(c.effect==='bloodPact'||c.effect==='intercept800')v+=9;
+      if(c.effect==='silkwormGag')v+=cpuCounterEngineWeight()*8;
+      if(dup(x)>1)v-=6;
+      return v;};
+    const best=[...hand].sort((a,b)=>rank(a)-rank(b))[0];if(!best)return null;
+    if(n<3)return best;
+    if(n<4&&hand.length>=3)return best;
+    if(n>=5&&hand.length<=2)return null;
+    if(baseline&&rank(best)+7<rank(baseline))return best;
+    return baseline;
+  }
+  function cpuCounterGagUseful(){
+    if(silkwormGagActive('player')||silenceActive())return false;
+    if(cpuKingShotProbe)return true;
+    if(fieldActive('player').some(fc=>rawFieldPassive(fc)&&rawFieldPassive(fc).type!=='cannotAttack'))return true;
+    return cpuCounterEngineWeight()>=1&&state.player.bait.length>=2;
+  }
+  function cpuCounterValue(){
+    if(state.over)return state.winner==='cpu'?100000:state.winner==='player'?-100000:0;
+    const s=state.cpu,o=state.player,own=fieldActive('cpu'),opp=fieldActive('player'),k=o.deckKey;
+    const perm=own.filter(fc=>fc.temporaryDestroyTurn!==state.turnSeq||hasAttachment(fc,'substituteArmor'));
+    const val=(fc,side)=>{const atk=Math.max(0,...availableAttacks(side,fc).filter(a=>usableAttack(side,fc,a)&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))).map(a=>attackPower(side,fc,a)));
+      return 13+Math.max(0,maxHp(fc)-fc.damage)/110+atk/85+(passiveOfField(fc)?.type==='batesMimic'?5:0)+(hasAttachment(fc,'substituteArmor')?10:0);};
+    const seen=faceUpBait('player').filter(x=>def(x).type==='insect'),colors=new Set(seen.map(baitCardColor)),w=cpuCounterEngineWeight();
+    let engine=seen.length*3+colors.size*9*w;
+    if(k==='metaKing')engine+=seen.filter(x=>def(x).passive?.type==='emperorBait').length*16;
+    if(k==='metaAquatic')engine+=Math.floor(seen.filter(x=>baitCardColor(x)==='blue').length/2)*15;
+    if(k==='metaBee')engine+=seen.filter(canQueenOvipositionSummon).reduce((n,x)=>n+def(x).cost*1.8,0);
+    const lock=own.some(fc=>passiveOfField(fc)?.type==='silenceAll')?24*w:silkwormGagActive('player')?16*w:0;
+    const danger=!perm.length&&opp.length>=s.territory.length+1?60:0;
+    return (s.territory.length-o.territory.length)*36+perm.reduce((n,fc)=>n+val(fc,'cpu'),0)-opp.reduce((n,fc)=>n+val(fc,'player'),0)+Math.min(s.bait.length,5)*4+s.hand.length*5-o.hand.length*2+s.cost*.4-engine+lock-danger-cpuAquaticCounterRisk(perm,opp)*.65;
+  }
   function cpuBeeDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='bee';}
   function cpuBeeEggChoices(list=faceUpBait('cpu').filter(canQueenOvipositionSummon)){
     const opp=fieldActive('player'),n=state.cpu.bait.length;
@@ -6372,7 +6429,7 @@
         for(const action of actions){
           if(cpuSearchNow()>=deadline)return best?.first||null;
           const snap=await cpuSearchBranch(node.snap,action,'cpu');if(!snap)continue;
-          const score=cpuSearchWithSnapshot(snap,cpuBeeDevActive()?cpuBeeValue:cpuSumatraActive()?cpuSumatraValue:cpuHercDevActive()?cpuHercControlValue:cpuAquaticPlanValue);
+          const score=cpuSearchWithSnapshot(snap,cpuCounterDevActive()?cpuCounterValue:cpuBeeDevActive()?cpuBeeValue:cpuSumatraActive()?cpuSumatraValue:cpuHercDevActive()?cpuHercControlValue:cpuAquaticPlanValue);
           const rec={snap,first:node.first||action,score};
           if(!best||score>best.score)best=rec;
           const k=cpuSearchActionKey(rec.first);if(!finalists.has(k)||score>finalists.get(k).score)finalists.set(k,rec);
@@ -6393,7 +6450,7 @@
         for(const a of acts){
           if(cpuSearchNow()>=deadline)break;
           const child=await cpuSearchBranch(st,a,'player');
-          if(child)worst=Math.min(worst,cpuSearchWithSnapshot(child,cpuBeeDevActive()?cpuBeeValue:cpuSumatraActive()?cpuSumatraValue:cpuHercDevActive()?cpuHercControlValue:cpuAquaticPlanValue));
+          if(child)worst=Math.min(worst,cpuSearchWithSnapshot(child,cpuCounterDevActive()?cpuCounterValue:cpuBeeDevActive()?cpuBeeValue:cpuSumatraActive()?cpuSumatraValue:cpuHercDevActive()?cpuHercControlValue:cpuAquaticPlanValue));
         }
       }
       const score=rec.score*.7+worst*.3;
@@ -7351,6 +7408,7 @@
     if(side==='cpu'&&cpuMimicDevActive())score+=cpuMimicAttackBonus(fc,attack,target);
     if(side==='cpu'&&cpuArmyDevActive())score+=cpuArmyAttackBonus(fc,attack,target);
     if(side==='cpu'&&cpuBeeDevActive()&&attack.effect==='queenOviposition'&&cpuBeeEggChoices().length)score+=22;
+    if(side==='cpu'&&cpuCounterDevActive()&&!target&&['flipBaitOnTerritory','sapAbsorbBlue','sapAbsorbChain','baitFlipOnce'].includes(attack.effect)){const candidates=faceUpBait('player').filter(x=>attack.effect!=='sapAbsorbBlue'||baitCardColor(x)==='blue');if(candidates.length)score+=Math.min(40,Math.max(...candidates.map(cpuCounterFlipScore))*.6);}
     return score;
   }
   function cpuSearchGenerateActions(side='cpu',limit=10){
@@ -7375,7 +7433,7 @@
       if(side==='cpu'&&cpuMimicDevActive()&&c.effect==='bloodPact')targets=cpuMimicBloodTargets(inst).map(t=>t.inst.uid);
       if(side==='cpu'&&cpuKingActive()&&c.effect==='bloodPact')targets=cpuKingBloodTargets(inst).map(t=>t.inst.uid);
       if(side==='cpu'&&cpuColorDevActive()&&c.effect==='bloodPact')targets=cpuColorDevBloodTargets(inst).map(t=>t.inst.uid);
-      if(side==='cpu'&&cpuAquaticBossActive()&&c.effect==='bloodPact')targets=cpuAquaticBloodTargets(inst).map(t=>t.inst.uid);
+      if(side==='cpu'&&(cpuCounterDevActive()||cpuAquaticBossActive())&&c.effect==='bloodPact')targets=cpuAquaticBloodTargets(inst).map(t=>t.inst.uid);
       if(side==='cpu'&&cpuTermiteActive()&&['intercept400','intercept800'].includes(c.effect))targets=cpuTermiteSpellTargets(inst).map(t=>t.inst.uid);
       for(const targetUid of targets)actions.push({kind:'hand',uid:inst.uid,targetUid,order});
     }
@@ -7749,7 +7807,7 @@
     const best=ranked[0];
     if(!best)return chooseBaitCPUSmart(hand,'veryStrong');
     const baseline=best.uid==null?null:hand.find(x=>x.uid===best.uid)||chooseBaitCPUSmart(hand,'veryStrong');
-    return cpuBeeDevActive()?cpuBeeBait(hand,baseline):cpuSumatraActive()?cpuSumatraBait(hand,baseline):cpuAquaticBossActive()?cpuAquaticChooseEngineBait(hand,baseline):cpuHercDevActive()?cpuHercBait(hand,baseline):baseline;
+    return cpuCounterDevActive()?cpuCounterBait(hand,baseline):cpuBeeDevActive()?cpuBeeBait(hand,baseline):cpuSumatraActive()?cpuSumatraBait(hand,baseline):cpuAquaticBossActive()?cpuAquaticChooseEngineBait(hand,baseline):cpuHercDevActive()?cpuHercBait(hand,baseline):baseline;
   }
   async function cpuExecuteDeepSearchAction(action){
     if(!action)return false;

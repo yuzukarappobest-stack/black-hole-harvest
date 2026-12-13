@@ -37,11 +37,11 @@
         "games": 10000
       },
       "sumatra": {
-        "score": 2.883668000000007,
-        "winRate": 0.9592,
-        "wins": 9592,
-        "losses": 371,
-        "draws": 37,
+        "score": 2.619712000000004,
+        "winRate": 0.8698,
+        "wins": 8698,
+        "losses": 1214,
+        "draws": 88,
         "games": 10000
       },
       "bee": {

@@ -4690,7 +4690,6 @@
     }
 
     s.cost=s.bait.length;state.phase='main';render();
-    if(cpuArmyDevActive()&&cpuArmyShouldWait()){log('軍隊アリCPU：連携用の手札を温存する。');state.busy=false;await endTurn();return;}
     if(cpuKingActive()&&cpuKingShouldWait()){log('王様CPU：手札を温存し、相手の展開を待つ。');state.busy=false;await endTurn();return;}
     let guard=0;
     while(!state.over&&guard++<24){
@@ -4710,6 +4709,8 @@
         const shot=await cpuKingFindShot();
         if(shot){const prev=cpuKingShotProbe;cpuKingShotProbe=true;try{acted=await cpuExecuteDeepSearchAction(shot);}finally{cpuKingShotProbe=prev;}if(acted){render();continue;}}
       }
+      // A confirmed lethal plan must take precedence over holding a counter-swarm.
+      if(guard===1&&cpuArmyDevActive()&&cpuArmyShouldWait()){log('軍隊アリCPU：連携用の手札を温存する。');state.busy=false;await endTurn();return;}
       const usable=s.hand.filter(x=>canUseHandCardCPU(x));
       if(cpuTermiteActive()){
         const immediateWin=!attackableTargets('cpu').length&&state.player.territory.length===0&&fieldActive('cpu').some(fc=>canAttackSide('cpu',fc));
@@ -5232,7 +5233,7 @@
     const followers=cpuArmyReady().filter(x=>x!==fc&&effectiveColor(x)==='red');
     let now=0,after=0;
     for(const x of followers){
-      const attacks=availableAttacks('cpu',x).filter(b=>b.effect!=='cannibal'&&attackTargetsForTechnique('cpu',b).includes(t));
+      const attacks=availableAttacks('cpu',x).filter(b=>b.effect!=='cannibal'&&!(oncePerEntryEffect(b.effect)&&x.usedAttacks.has(b.name))&&usableAttack('cpu',x,b)&&attackTargetsForTechnique('cpu',b).includes(t));
       now+=Math.max(0,...attacks.map(b=>cpuArmyDamage(x,b,t)));
       after+=Math.max(0,...attacks.map(b=>cpuArmyDamage(x,b,t,true)));
     }
@@ -5267,10 +5268,10 @@
     return opp.some(t=>{
       let before=0,after=0;const hp=maxHp(t)-t.damage;
       for(const fc of ready){
-        const attacks=availableAttacks('cpu',fc).filter(a=>a.effect!=='cannibal'&&attackTargetsForTechnique('cpu',a).includes(t));
+        const attacks=availableAttacks('cpu',fc).filter(a=>a.effect!=='cannibal'&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))&&usableAttack('cpu',fc,a)&&attackTargetsForTechnique('cpu',a).includes(t));
         const raw=Math.max(0,...attacks.map(a=>cpuArmyDamage(fc,a,t)));
         if(!raw)continue;
-        const mult=hasAttachment(t,'noWeakness')||hasAttachment(t,'longhornJaw')||t.hardenTurn===state.turnSeq?1:weaknessMultiplier(effectiveColor(fc),effectiveColor(t));
+        const mult=hasAttachment(t,'noWeakness')||hasAttachment(t,'longhornJaw')||(passiveOfField(t)?.type==='whiteShell'&&t.whiteShellTurn===state.turnSeq)||t.hardenTurn===state.turnSeq?1:weaknessMultiplier(effectiveColor(fc),effectiveColor(t));
         before+=raw;after+=raw+500*mult;
         if(raw<hp&&raw+500*mult>=hp)return true;
       }

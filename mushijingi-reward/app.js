@@ -5296,41 +5296,40 @@
   function cpuArmyReady(){return fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc));}
   function cpuArmyCount(){return fieldActive('cpu').filter(fc=>isAntFamily(fc.inst)).length;}
   function cpuArmyBait(hand){
-    const s=state.cpu,n=s.bait.length,opp=fieldActive('player'),tama=hand.some(x=>x.cardId===125);
-    const count=id=>hand.filter(x=>x.cardId===id).length;
-    const major=fieldActive('cpu').some(x=>x.inst.cardId===406);
-    const score=x=>{
-      const id=x.cardId,c=def(x);
-      if(id===1)return count(1)>1?95:tama?-85:35;
-      if(id===2)return 58;
-      if(id===125)return count(125)>1&&n<3&&!hand.some(y=>y.cardId===1)?8:-125;
-      if(id===355)return n<2?-35:-90;
-      if(id===118)return 8;
-      if(id===406)return count(406)>1||major?34:-90;
-      if(id===408)return count(408)>1?15:-65;
-      if(id===413)return count(413)>1?12:-48;
-      if(id===21)return count(21)>1?28:-58;
-      if(id===612)return s.bait.some(y=>y.faceDown&&def(y).color==='red')?-100:18;
-      if(id===27)return n<3&&hand.length>=4?-55:32;
-      if(id===33)return 45;
-      if(id===29)return count(29)>1?22:-40;
-      return c.type==='insect'&&c.color==='red'?30:0;
+    const s=state.cpu,n=s.bait.length,tama=hand.some(x=>x.cardId===125),count=id=>hand.filter(x=>x.cardId===id).length;
+    const score=x=>{const id=x.cardId;
+      if(id===9)return 100;if(id===1)return tama?-80:75;
+      if(id===502)return count(id)>1?50:-65;
+      if(id===311)return n<3?5:-55;
+      if(id===125||id===355)return -120;
+      if(id===406)return count(id)>1?55:-55;
+      if(id===408||id===413)return count(id)>1?40:-30;
+      if(id===21)return count(id)>1?40:-35;
+      if(id===29)return count(id)>1?35:-25;
+      if(id===612)return s.bait.some(y=>y.faceDown&&def(y).color==='red')?-80:32;
+      if(id===27)return 45;
+      if(id===2||id===33)return 65;
+      return def(x).type==='insect'?25:-20;
     };
-    const best=[...hand].sort((a,b)=>score(b)-score(a))[0];if(!best)return null;
-    if(n>=6)return null;
-    if(n>=4&&hand.length<=2)return null;
-    if(n>=4&&score(best)<15)return null;
-    if(n>=2&&score(best)<-45&&hand.length<=4)return null;
-    // With a safe board, keep one-copy engines instead of filling the last resource.
-    if(n>=3&&!opp.length&&score(best)<0)return null;
+    const best=[...hand].sort((a,b)=>score(b)-score(a))[0];if(!best||n>=6)return null;
+    if(n>=5&&(score(best)<20||hand.length<=3))return null;
+    if(n>=3&&hand.length<=2)return null;
+    if(n>=2&&score(best)<-70)return null;
     return best;
   }
   function cpuArmyShouldWait(){
-    const s=state.cpu,o=state.player,turn=Math.ceil(state.turnNo/2);
-    if(fieldActive('cpu').length||fieldActive('player').length||s.territory.length<6||o.territory.length<6||turn>2)return false;
-    if(s.hand.some(x=>x.cardId===413&&effectiveCardCost('cpu',x)<=s.cost)&&s.hand.some(x=>[406,408].includes(x.cardId)))return false;
-    if(s.hand.filter(x=>def(x).type==='insect'&&def(x).cost<=2).length>=3&&s.cost>=2)return false;
-    return turn===1&&s.hand.filter(x=>def(x).type==='insect'&&def(x).cost<=2).length<=1;
+    const s=state.cpu,o=state.player,turn=Math.ceil(state.turnNo/2),opp=fieldActive('player');
+    if(fieldActive('cpu').length||s.territory.length<=opp.length+1||o.territory.length<=1)return false;
+    if(opp.length===0){
+      if(s.territory.length<5||turn>=4||s.hand.length>=6)return false;
+      return s.bait.length<4;
+    }
+    if(s.bait.length>=5||s.territory.length<=3||opp.length>=2)return false;
+    if(opp.some(t=>maxHp(t)-t.damage<=400))return false;
+    const affordable=s.hand.filter(x=>def(x).type==='insect'&&effectiveCardCost('cpu',x)<=s.cost);
+    if(affordable.some(x=>x.cardId===502||x.cardId===21&&faceUpBait('cpu').filter(b=>def(b).color==='red').length*200*weaknessMultiplier('red',effectiveColor(opp[0]))>=maxHp(opp[0])-opp[0].damage))return false;
+    if(s.hand.some(x=>x.cardId===125&&cpuArmyTamaChoices(x.uid).length))return false;
+    return s.cost<3||affordable.length<=1;
   }
   function cpuArmyDamage(fc,attack,t,asGreen=false){
     const actual=cpuColorDevDamage(fc,attack,t);if(!asGreen||!actual||effectiveColor(t)==='green')return actual;
@@ -5361,6 +5360,7 @@
   }
   function cpuArmyAttackBonus(fc,a,t=null){
     if(!t){
+      if(a.effect==='handDiscardAfterTerritory'&&state.player.territory.length>0)return 38;
       if(a.effect==='attackTurnsGreen'&&state.player.field.length===0)return -4;
       if(a.effect==='forcedTargetNext')return cpuArmyGuardBonus(fc);
       if(a.effect==='redBite'&&state.cpu.bait.some(x=>x.faceDown&&def(x).color==='red'))return 50;
@@ -5400,7 +5400,7 @@
         if(cpuMimicCheapKill(t))return false;
         const hp=maxHp(t)-t.damage,m=weaknessMultiplier(c.color,effectiveColor(t));
         if(x.cardId===1)return (fieldActive('cpu').length>0&&2000*m>=hp)||600*m>=hp;
-        if(x.cardId===21)return faceUpBait('cpu').filter(y=>def(y).type==='insect'&&def(y).color==='red').length*200*m>=hp;
+        if(x.cardId===21||x.cardId===502)return faceUpBait('cpu').filter(y=>def(y).type==='insect'&&def(y).color==='red').length*(x.cardId===21?200:300)*m>=hp;
         if(x.cardId===406)return (cpuArmyCount()+1)*200*m>=hp;
         return cpuMaxPrintedAttack(c)*m>=hp;
       });
@@ -5423,6 +5423,8 @@
     if(id===21)return 12+faceUpBait('cpu').filter(y=>def(y).color==='red'&&def(y).type==='insect').length*6;
     if(id===27)return s.bait.length<4&&s.hand.length>=3?25:2;
     if(id===612)return s.bait.some(y=>y.faceDown&&def(y).color==='red')?36:9;
+    if(id===502)return 20+faceUpBait('cpu').filter(x=>def(x).type==='insect'&&def(x).color==='red').length*10;
+    if(id===311)return state.player.hand.length>=3&&!opp.length?30:10;
     if(id===355)return cpuArmyBuffUseful()?35:-100;
     if(id===125)return cpuArmyTamaChoices(x.uid).length?25:-100;
     if(id===118)return cpuArmyRecoverChoices().length?12:-100;

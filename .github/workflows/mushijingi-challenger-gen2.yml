@@ -1,0 +1,26 @@
+name: Mushijingi universal challenger generation 2
+on:
+  push:
+    branches: ['benchmark/universal-challenger-20261215']
+    paths: ['.github/workflows/mushijingi-challenger-gen2.yml']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Evaluate 100 games
+        run: node benchmarks/universal-challenger-gen2.cjs ${{ matrix.candidate }} 10 20261215
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ matrix.candidate }}
+          path: candidate-*.json

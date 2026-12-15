@@ -1978,7 +1978,7 @@
     if(p.type==='fluffy'){
       const col=side==='player'
         ? await chooseSimple('＜モフモフ＞ 裏返す虫の色を選んでください。',[['red','赤'],['blue','青'],['green','緑'],['colorless','無色']])
-        : 'blue';
+        : cpuJewelArmorActive()?cpuChallengerFluffyColor(): 'blue';
       if(col){
         let n=0;
         for(const owner of ['player','cpu'])for(const bait of sideObj(owner).bait){
@@ -5478,7 +5478,7 @@
     if(key==='metaBee')return 'bee';
     if(key==='metaAquatic')return 'aquatic';
     if(key==='metaColorBlessing')return 'colorBlessing';
-    if(key==='metaColorCounter')return 'colorCounter';
+    if(key==='metaColorCounter'||key==='jewelArmor')return 'colorCounter';
     if(key==='metaMimicAggro')return 'mimicAggro';
     if(key==='metaTermite')return 'termite';
     if(key==='metaKing')return 'king';
@@ -5812,6 +5812,22 @@
   }
 
   function cpuCounterDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='colorCounter';}
+  // Generation 8 challenger, validated with the real-engine benchmark (mode 4).
+  function cpuJewelArmorActive(){return currentCpuDifficulty()==='veryStrong'&&state?.cpu?.deckKey==='jewelArmor';}
+  function cpuChallengerFluffyColor(){
+    const k=cpuOpponentArchetype(), own=faceUpBait('cpu').filter(x=>def(x).type==='insect'), enemy=faceUpBait('player').filter(x=>def(x).type==='insect');
+    const colors=['red','blue','green','colorless'];
+    const score=col=>{
+      const e=enemy.filter(x=>baitCardColor(x)===col),o=own.filter(x=>baitCardColor(x)===col);
+      let v=e.length*8-o.length*1.3;
+      v+=e.filter(x=>def(x).passive?.type==='emperorBait').length*25;
+      if(k==='metaAquatic'&&col==='blue')v+=e.length*11;
+      if(k==='metaColorBlessing'||k==='metaSumatra3Color')v+=e.length?12:0;
+      if(k==='metaBee')v+=e.filter(canQueenOvipositionSummon).reduce((z,x)=>z+def(x).cost*2,0);
+      return v;
+    };
+    return colors.sort((x,y)=>score(y)-score(x))[0];
+  }
   function cpuCounterEngineWeight(){
     const k=cpuOpponentArchetype();
     return ['metaColorBlessing','metaKing','metaAquatic','metaSumatra3Color'].includes(k)?1.25:k==='metaBee'||k==='metaArmyAnt'?0.8:k==='unknown'?0.75:0.45;
@@ -5832,6 +5848,9 @@
     const rank=x=>{const c=def(x);let v=cpuCardKeepValueBase(x);
       if(c.id===443)v+=cpuCounterEngineWeight()*18+(fieldActive('cpu').some(fc=>fc.inst.cardId===443)?-16:0);
       if([240,527,829].includes(c.id))v+=n<4?15:6;
+      if(cpuJewelArmorActive()&&n<4&&c.type==='insect'&&c.cost<=2&&fieldActive('cpu').length<2)v+=9;
+      if(cpuJewelArmorActive()&&n<4&&c.id===833&&dup(x)>1)v-=8;
+      if(cpuJewelArmorActive()&&(cpuOpponentArchetype()==='metaBee'||cpuOpponentArchetype()==='metaArmyAnt')){if(c.type==='insect'&&c.color==='blue'&&c.cost>=2&&c.cost<=5)v+=16;if(c.id===833&&cpuOpponentArchetype()==='metaBee')v-=24;if(c.id===443&&cpuOpponentArchetype()==='metaBee')v-=10;}
       if(c.passive?.type==='flyOut')v-=12;
       if(c.passive?.type==='batesMimic')v+=n<3?8:2;
       if(c.effect==='bloodPact'||c.effect==='intercept800')v+=9;
@@ -5858,13 +5877,31 @@
     const val=(fc,side)=>{const atk=Math.max(0,...availableAttacks(side,fc).filter(a=>usableAttack(side,fc,a)&&!(oncePerEntryEffect(a.effect)&&fc.usedAttacks.has(a.name))).map(a=>attackPower(side,fc,a)));
       return 13+Math.max(0,maxHp(fc)-fc.damage)/110+atk/85+(passiveOfField(fc)?.type==='batesMimic'?5:0)+(hasAttachment(fc,'substituteArmor')?10:0);};
     const seen=faceUpBait('player').filter(x=>def(x).type==='insect'),colors=new Set(seen.map(baitCardColor)),w=cpuCounterEngineWeight();
-    let engine=seen.length*3+colors.size*9*w;
+    const special=cpuJewelArmorActive();
+    const pressure=special&&(k==='metaMimicAggro'||k==='metaArmyAnt'||opp.filter(t=>fieldDef(t).cost<=2).length>=2);
+    let engine=seen.length*(pressure?1.2:3)+colors.size*9*w;
     if(k==='metaKing')engine+=seen.filter(x=>def(x).passive?.type==='emperorBait').length*16;
     if(k==='metaAquatic')engine+=Math.floor(seen.filter(x=>baitCardColor(x)==='blue').length/2)*15;
-    if(k==='metaBee')engine+=seen.filter(canQueenOvipositionSummon).reduce((n,x)=>n+def(x).cost*1.8,0);
+    if(k==='metaBee')engine+=seen.filter(canQueenOvipositionSummon).reduce((n,x)=>n+def(x).cost*(special?3.6:1.8),0);
     const lock=own.some(fc=>passiveOfField(fc)?.type==='silenceAll')?24*w:silkwormGagActive('player')?16*w:0;
     const danger=!perm.length&&opp.length>=s.territory.length+1?60:0;
-    return (s.territory.length-o.territory.length)*36+perm.reduce((n,fc)=>n+val(fc,'cpu'),0)-opp.reduce((n,fc)=>n+val(fc,'player'),0)+Math.min(s.bait.length,5)*4+s.hand.length*5-o.hand.length*2+s.cost*.4-engine+lock-danger-cpuAquaticCounterRisk(perm,opp)*.65;
+    let extra=pressure?(perm.length-opp.length)*13-(perm.length===0&&opp.length?20:0):0;
+    if(special){
+      const bee=k==='metaBee'||opp.some(t=>[701,702,703].includes(t.inst.cardId));
+      const army=k==='metaArmyAnt'||opp.filter(t=>isAntFamily(t.inst)).length>=2;
+      if(bee){
+        extra-=opp.reduce((z,t)=>z+(t.inst.cardId===701?55:0)+(hasAttachment(t,'substituteArmor')?18:0),0);
+        extra-=o.field.filter(t=>t.hidden&&t.queenHatchTurn>0).length*28;
+        if(opp.some(t=>t.inst.cardId===701))extra-=seen.filter(canQueenOvipositionSummon).length*12;
+        extra-=opp.reduce((z,t)=>z+(t.inst.cardId===701?0:t.inst.cardId===426?10:0),0);
+        extra+=perm.reduce((z,t)=>z+(effectiveColor(t)==='blue'?8:0),0);
+        const red=opp.filter(t=>effectiveColor(t)==='red');
+        for(const t of red){const hp=maxHp(t)-t.damage;const best=Math.max(0,...perm.flatMap(fc=>availableAttacks('cpu',fc).filter(a=>usableAttack('cpu',fc,a)).map(a=>attackPower('cpu',fc,a)*weaknessMultiplier(effectiveColor(fc),effectiveColor(t)))));extra+=Math.min(1,best/Math.max(1,hp))*8;}
+      }
+      if(army){extra-=opp.length*8;extra+=perm.filter(t=>effectiveColor(t)==='blue').length*5;}
+      if(!silenceActive()&&perm.some(t=>passiveOfField(t)?.type==='phaseMutation'))extra+=army?14:0;
+    }
+    return (s.territory.length-o.territory.length)*36+perm.reduce((n,fc)=>n+val(fc,'cpu'),0)-opp.reduce((n,fc)=>n+val(fc,'player'),0)+Math.min(s.bait.length,5)*4+s.hand.length*5-o.hand.length*2+s.cost*.4-engine+lock-danger-cpuAquaticCounterRisk(perm,opp)*.65+extra;
   }
   function cpuBeeDevActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='bee';}
   function cpuBeeEggChoices(list=faceUpBait('cpu').filter(canQueenOvipositionSummon)){
@@ -6901,6 +6938,7 @@
 
     if(c.type==='insect'){
       score+=Number(c.hp||0)/240+cpuMaxPrintedAttack(c)/155;
+      if(cpuJewelArmorActive()){const opp=fieldActive('player'),own=fieldActive('cpu');if(cost<=2&&own.length<2)score+=8;if(c.id===532&&faceUpBait('player').length>=2)score+=12;if(c.id===833&&cpuCounterEngineWeight()>=1)score+=10;if(c.id===808&&opp.filter(t=>maxHp(t)-t.damage<=200).length>=2)score+=28;if(cpuOpponentArchetype()==='metaBee'){if(c.color==='blue'&&cpuMaxPrintedAttack(c)>=600)score+=18;if(c.id===443)score-=8;if(c.id===426&&opp.length)score+=6;}}
       if(cost<=1)score+=cpuPolicyValue('cheapDeployBonus',0);
       const p=passiveOfInst(inst);
       if(p?.type==='militaryLink')score+=fieldActive('cpu').filter(fc=>passiveOfField(fc)?.type==='militaryLink').length*5;
@@ -7414,6 +7452,7 @@
     if(side==='cpu'&&cpuMimicDevActive())score+=cpuMimicAttackBonus(fc,attack,target);
     if(side==='cpu'&&cpuArmyDevActive())score+=cpuArmyAttackBonus(fc,attack,target);
     if(side==='cpu'&&cpuBeeDevActive()&&attack.effect==='queenOviposition'&&cpuBeeEggChoices().length)score+=22;
+    if(side==='cpu'&&cpuJewelArmorActive()&&target){const hp=maxHp(target)-target.damage;const dmg=cpuColorDevDamage(fc,attack,target);if(dmg>=hp&&target.inst.cardId===701)score+=30;if(dmg>=hp&&hasAttachment(target,'substituteArmor'))score+=10;}
     if(side==='cpu'&&cpuCounterDevActive()&&!target&&['flipBaitOnTerritory','sapAbsorbBlue','sapAbsorbChain','baitFlipOnce'].includes(attack.effect)){const candidates=faceUpBait('player').filter(x=>attack.effect!=='sapAbsorbBlue'||baitCardColor(x)==='blue');if(candidates.length)score+=Math.min(40,Math.max(...candidates.map(cpuCounterFlipScore))*.6);}
     return score;
   }

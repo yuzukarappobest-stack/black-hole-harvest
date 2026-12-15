@@ -545,10 +545,11 @@ function strike(me,opp,u,p){
   const c=cards[u.id];
   if(u.delay>0||u.attacked)return null;
 
+  const hasNonBates=opp.field.some(t=>cards[t.id]?.passive?.type!=='batesMimic');
   const legalTargets=opp.field.filter(t=>{
     const tc=cards[t.id],pt=tc?.passive?.type;
     if(pt==='mimic'&&t.mimicShield)return false;
-    if(pt==='batesMimic'&&opp.field.length>1)return false;
+    if(pt==='batesMimic'&&hasNonBates)return false;
     return true;
   });
 

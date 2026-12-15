@@ -1078,11 +1078,13 @@
       hasAttachment(fc,'shadowDoubleMirror')||
       fc.forcedAttackTargetTurn===state.turnSeq
     );
+    // Bates mimicry protects only while a non-Bates insect is present.
+    const hasNonBates=active.some(fc=>passiveOfField(fc)?.type!=='batesMimic');
     let candidates=active.filter(fc=>{
       if(fc.mimicTurn===state.turnSeq)return false;
       if(fc.attachments.some(a=>def(a).effect==='secretBook'&&a.protectTurn===state.turnSeq))return false;
       const p=passiveOfField(fc);
-      if(p?.type==='batesMimic'&&active.some(x=>x!==fc))return false;
+      if(p?.type==='batesMimic'&&hasNonBates)return false;
       return true;
     });
     if(forcedRaw.length)candidates=candidates.filter(fc=>forcedRaw.includes(fc));
@@ -5247,7 +5249,8 @@
   }
   function cpuMimicEvaluation(){
     const field=fieldActive('cpu'),s=state.cpu,o=state.player;
-    const protectedCount=field.filter(fc=>passiveOfField(fc)?.type==='mimic'&&fc.mimicTurn>=state.turnSeq||passiveOfField(fc)?.type==='batesMimic'&&field.length>=2).length;
+    const hasNonBates=field.some(fc=>passiveOfField(fc)?.type!=='batesMimic');
+    const protectedCount=field.filter(fc=>passiveOfField(fc)?.type==='mimic'&&fc.mimicTurn>=state.turnSeq||passiveOfField(fc)?.type==='batesMimic'&&hasNonBates).length;
     return protectedCount*17+field.filter(fc=>!fc.temporaryDestroyTurn).length*9+faceUpBait('cpu').filter(x=>x.cardId===1).length*(s.hand.some(x=>x.cardId===123)?22:7)+
       o.bait.filter(x=>x.faceDown&&def(x).type==='insect').length*4+(6-o.territory.length)*9+s.hand.filter(x=>def(x).cost===1&&def(x).type==='insect').length*4-
       field.filter(fc=>fc.temporaryDestroyTurn===state.turnSeq).reduce((n,fc)=>n+cpuFieldThreat(fc,'cpu')*1.7,0);

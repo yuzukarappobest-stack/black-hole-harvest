@@ -29,19 +29,19 @@
         "games": 10000
       },
       "hercules": {
-        "score": 1.758760000000001,
-        "winRate": 0.5815,
-        "wins": 5815,
-        "losses": 4036,
-        "draws": 149,
+        "score": 1.7764640000000003,
+        "winRate": 0.587,
+        "wins": 5870,
+        "losses": 3970,
+        "draws": 160,
         "games": 10000
       },
       "sumatra": {
-        "score": 0.8821480000000036,
-        "winRate": 0.2886,
-        "wins": 2886,
-        "losses": 6895,
-        "draws": 219,
+        "score": 0.8884720000000034,
+        "winRate": 0.2906,
+        "wins": 2906,
+        "losses": 6872,
+        "draws": 222,
         "games": 10000
       },
       "bee": {
@@ -53,10 +53,10 @@
         "games": 10000
       },
       "mimicAggro": {
-        "score": 2.4981400000000056,
-        "winRate": 0.8271,
-        "wins": 8271,
-        "losses": 1593,
+        "score": 2.5087880000000053,
+        "winRate": 0.8307,
+        "wins": 8307,
+        "losses": 1557,
         "draws": 136,
         "games": 10000
       },

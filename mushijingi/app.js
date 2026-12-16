@@ -61,6 +61,8 @@
   const modal = $('modal');
   let uidCounter = 1;
   let state = null;
+  // One-step player-only undo; never copied into speculative CPU search states.
+  let baitPlacementUndo = null;
   let modalResolver = null;
   let customDecks = [];
   let builderDeckId = null;
@@ -1289,6 +1291,7 @@
       return;
     }
     if(state.phase==='main'){
+      if(canUndoBaitPlacement())bar.appendChild(btn('置いた餌を戻す','action-btn secondary',undoBaitPlacement));
       if(state.chain?.side==='player') bar.appendChild(btn('連撃をやめる','action-btn secondary',()=>{state.chain=null;message('連撃を終了しました。');render();}));
       else{
         if(canAbyssRevive('player'))bar.appendChild(btn('奈落復活','action-btn secondary',()=>useAbyssRevival('player')));
@@ -1404,6 +1407,7 @@
     const playerDeck=resolveDeckDefinition(playerDeckRef),cpuDeck=resolveDeckDefinition(cpuDeckRef);
     if(!deckIsBattleReady(playerDeck)||!deckIsBattleReady(cpuDeck))return false;
     if(!consumeBattleAccess())return false;
+    baitPlacementUndo=null;
     uidCounter=1;
     state={player:makeSide(playerDeckRef,false),cpu:makeSide(cpuDeckRef,true),turn:firstSide,turnSeq:1,turnNo:1,phase:'draw',over:false,winner:null,log:[],chain:null,busy:false,
       enhanceDiscount:{player:{turnSeq:0,count:0},cpu:{turnSeq:0,count:0}},
@@ -1472,6 +1476,7 @@
 
   async function beginTurn(){
     if(state.over)return;
+    invalidateBaitPlacementUndo();
     const side=state.turn,s=sideObj(side);
     state.phase='draw'; state.chain=null;
     s.setDone=false; s.cost=0;
@@ -1532,16 +1537,41 @@
     if(p===c)finishGame('draw',`山札切れ。縄張りが同数（${p}対${c}）なので引き分け！`);
     else {const winner=p>c?'player':'cpu';finishGame(winner,`山札切れ。縄張りが多い${winner==='player'?'あなた':'CPU'}の勝ち！`);}
   }
+  function canUndoBaitPlacement(){
+    return !!(baitPlacementUndo&&state===baitPlacementUndo.game&&state.turn==='player'&&state.phase==='main'&&!state.over&&!state.busy&&!modalResolver&&!cpuSearchActive()&&state.turnSeq===baitPlacementUndo.turnSeq);
+  }
+  function invalidateBaitPlacementUndo(){
+    if(!baitPlacementUndo||state!==baitPlacementUndo.game||cpuSearchActive())return;
+    baitPlacementUndo=null;
+    renderActions();
+  }
+  function undoBaitPlacement(){
+    if(!canUndoBaitPlacement())return false;
+    const saved=baitPlacementUndo;baitPlacementUndo=null;
+    state=saved.before;uidCounter=saved.uid;
+    message('置いたエサを手札に戻しました。エサにする手札を選び直すか、置かずに進めます。');
+    render();return true;
+  }
   async function onHandCard(uid){
-    if(state.busy)return; const s=state.player; const inst=s.hand.find(x=>x.uid===uid); if(!inst)return;
-    if(state.phase==='set'){
-      inst.faceDown=false;inst.discardFaceDown=false;Engine.moveCard(s,inst,ZONE.HAND,ZONE.BAIT); s.setDone=true;
-      events.emit(EVENT.CARD_MOVED,{side:'player',card:inst,from:ZONE.HAND,to:ZONE.BAIT});
-      log(`あなたは「${def(inst).name}」をエサにしました。`);
-      await resolveGoldenDungBait('player',inst);
+    if(!state||state.over||state.turn!=='player'||state.busy||modalResolver)return;
+    const s=state.player; const inst=s.hand.find(x=>x.uid===uid); if(!inst)return;
+    if(state.phase==='set'&&!s.setDone){
+      const game=state,before=cpuSearchCloneState(state),uidBefore=uidCounter;
+      state.busy=true;
+      try{
+        inst.faceDown=false;inst.discardFaceDown=false;Engine.moveCard(s,inst,ZONE.HAND,ZONE.BAIT); s.setDone=true;
+        events.emit(EVENT.CARD_MOVED,{side:'player',card:inst,from:ZONE.HAND,to:ZONE.BAIT});
+        log(`あなたは「${def(inst).name}」をエサにしました。`);
+        await resolveGoldenDungBait('player',inst);
+      }finally{if(state===game)state.busy=false;}
+      if(state!==game||state.over)return;
+      baitPlacementUndo={game,before,uid:uidBefore,turnSeq:state.turnSeq};
       finishSetPhase(); return;
     }
-    if(state.phase==='main' && canUseHandCard('player',inst)) await playCardFromHand('player',inst);
+    if(state.phase==='main' && canUseHandCard('player',inst)){
+      invalidateBaitPlacementUndo();
+      await playCardFromHand('player',inst);
+    }
   }
 
   async function resolveGoldenDungBait(side,inst){
@@ -1563,6 +1593,7 @@
   }
   async function useAbyssRevival(side){
     if(!canAbyssRevive(side))return false;
+    if(side==='player')invalidateBaitPlacementUndo();
     const choices=visibleDiscard(side).filter(x=>def(x).type==='insect'&&passiveOfInst(x)?.type==='abyssRevival');
     const chosen=await chooseOwnedInstance(side,'＜奈落復活＞で場に出す虫を選んでください。',choices);if(!chosen)return false;
     sideObj(side).cost-=6;emitCost(side,chosen,def(chosen),6);removeInstance(sideObj(side).discard,chosen);
@@ -3534,6 +3565,7 @@
     const options=attacks.map((a,i)=>({value:i,title:`${a.name} ${attackPower('player',fc,a)}`,detail:a.text||'攻撃'}));
     options.push({value:null,title:'やめる',detail:''});
     const idx=await choose(options,'使う技を選んでください。','虫の攻撃');if(idx===null)return;
+    invalidateBaitPlacementUndo();
     await performAttack('player',fc,attacks[idx]);
   }
 
@@ -4602,6 +4634,7 @@
 
   async function endTurn(){
     if(state.over||state.busy||state.chain)return;
+    invalidateBaitPlacementUndo();
     state.busy=true;
     try{
       events.emit(EVENT.TURN_END,{state,side:state.turn,turnSeq:state.turnSeq,turnNo:state.turnNo});

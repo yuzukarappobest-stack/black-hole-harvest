@@ -1680,6 +1680,12 @@
   async function chooseOwnedField(side,text,list=fieldActive(side)){
     if(!list.length)return null;
     if(side==='player')return await chooseField(text,list,true);
+    if(cpuParadiseActive()&&String(text).includes('空蝉の皮鎧')){
+      const temp=list.filter(fc=>fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor')).sort((a,b)=>Number(cpuParadiseAdult(b.inst))-Number(cpuParadiseAdult(a.inst))||cpuFieldThreat(b,'cpu')-cpuFieldThreat(a,'cpu'));
+      if(temp.length)return temp[0];
+      const permanent=list.filter(fc=>!hasAttachment(fc,'substituteArmor')).sort((a,b)=>Number(cpuParadiseAdult(b.inst))-Number(cpuParadiseAdult(a.inst))||cpuFieldThreat(b,'cpu')-cpuFieldThreat(a,'cpu'));
+      if(permanent.length)return permanent[0];
+    }
     if((cpuMimicDevActive()||cpuArmyDevActive())&&String(text).includes('共食い'))return cpuMimicSacrifice(list);
     if(currentCpuDifficulty()==='normal')return [...list].sort((a,b)=>def(b.inst).cost-def(a.inst).cost)[0];
     const t=String(text||'');
@@ -5563,7 +5569,7 @@
     const temp=own.find(fc=>fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor')&&def(fc.inst).cost>=4&&armor&&canAttachEnhancement(fc,armor)&&effectiveCardCost('cpu',armor,fc)<=s.cost);
     if(temp){return await cpuExecuteDeepSearchAction({kind:'hand',uid:armor.uid,targetUid:temp.inst.uid});}
     const larva=own.find(fc=>cpuParadiseLarva(fc.inst));
-    const evolve=usable.find(x=>x.cardId===251);
+    const evolve=s.hand.find(x=>x.cardId===251&&canUseHandCard('cpu',x));
     if(larva&&adult&&evolve){
       if(canAttackSide('cpu',larva)){
         const a=availableAttacks('cpu',larva).find(a=>a.name==='かじる'&&usableAttack('cpu',larva,a));

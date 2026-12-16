@@ -21,7 +21,7 @@ for(const build of ['mushijingi','mushijingi-reward']){
  assert(t.battleDeckOptions().some(o=>o.ref==='jewelArmor'));
  assert(read('index.html').includes('data-deck="jewelArmor"'));
  assert(!t.cpuOpponentReference().templates.some(x=>x.key==='jewelArmor'));
- assert.equal(t.cpuOpponentReference().templates.length,10);
+ assert.equal(t.cpuOpponentReference().templates.length,11);
  for(const cpuDifficulty of ['normal','strong','veryStrong']){
   t.setState({cpu:t.makeSide('jewelArmor',true),player:t.makeSide('metaBee',false),cpuDifficulty,turn:'cpu',turnSeq:1,turnNo:1});
   assert.equal(t.cpuDeckArchetype(),'colorCounter');

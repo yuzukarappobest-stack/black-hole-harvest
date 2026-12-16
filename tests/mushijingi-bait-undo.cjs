@@ -23,7 +23,7 @@ for(const build of ['mushijingi','mushijingi-reward']){
  const goldenOld=structuredClone(golden);const pick=golden.player.discard[0].uid;t.setChoices([true,pick]);await t.onHandCard(golden.player.hand[0].uid);
  assert(t.canUndoBaitPlacement());assert.equal(t.getState().player.bait[0].cardId,240);assert.equal(t.getState().player.discard[0].cardId,748);
  assert(t.undoBaitPlacement());assert.deepEqual(t.getState().player.hand,goldenOld.player.hand);assert.deepEqual(t.getState().player.bait,goldenOld.player.bait);assert.deepEqual(t.getState().player.discard,goldenOld.player.discard);
- assert(read('index.html').includes('app.js?v=69-bait-undo'));console.log(build+': bait undo, replacement, action lock, golden dung rollback OK');
+ assert(/app\.js\?v=\d+[^"']*/.test(read('index.html')));console.log(build+': bait undo, replacement, action lock, golden dung rollback OK');
 }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

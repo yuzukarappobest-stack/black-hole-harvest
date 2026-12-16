@@ -4897,6 +4897,7 @@
     if(cpuKingActive()&&def(inst).effect==='bloodPact'&&!cpuKingBloodTargets(inst).length)return false;
     if(cpuParadiseActive()){
       const c=def(inst),s=state.cpu;
+      if(c.id===443&&!cpuParadiseSilkUseful())return false;
       if(c.effect==='flowerDance'){
         const adult=s.hand.find(cpuParadiseAdult),need=adult?Math.ceil(Math.max(0,effectiveCardCost('cpu',adult)-s.cost)/3):0;
         if(!adult||!need||!faceUpBait('cpu').some(cpuParadiseLarva)||s.hand.filter(x=>x.cardId===556).length<need||Math.max(0,effectiveCardCost('cpu',adult)-need*3)+need*effectiveCardCost('cpu',inst)>s.cost)return false;
@@ -5526,6 +5527,47 @@
   function cpuParadiseAdult(x){return x?.cardId===616;}
   function cpuParadiseLarva(x){return x?.cardId===641;}
   function cpuParadiseDiscard(){return visibleDiscard('cpu').some(cpuParadiseAdult);}
+  // Evaluate only visible enemy cards, not the opponent's private deck/hand.
+  function cpuParadiseSilkNeed(){
+    const enemy=fieldActive('player'), own=fieldActive('cpu'), s=state.cpu;
+    const evidence=cpuOpponentEvidence(), counts={};
+    for(const id of evidence){const p=cards[id]?.passive?.type;if(p)counts[p]=(counts[p]||0)+1;}
+    const down=state.player.discard.filter(x=>x.discardFaceDown).length;
+    const colonies=enemy.filter(fc=>rawFieldPassive(fc)?.type==='colony').length;
+    const adults=own.filter(fc=>cpuParadiseAdult(fc.inst)&&fc.temporaryDestroyTurn!==state.turnSeq).length;
+    const revive=adults<2&&cpuParadiseDiscard()&&s.hand.some(cpuParadiseAdult);
+    const colors=distinctFaceUpInsectBaitColors('player').size;
+    const armorDeck=evidence.some(id=>[620,632].includes(id))&&evidence.some(id=>[346,649,650,852,804].includes(id));
+    let value=0;
+    value+=Math.min(30,(counts.colony||0)*8)+colonies*(9+Math.min(down,8)*4);
+    value+=Math.min(24,(counts.colorBlessing||0)*(3+colors*2));
+    value+=Math.min(24,(counts.emperorBait||0)*7);
+    value+=armorDeck?22:0;
+    value+=Math.min(16,(counts.extremeBeauty||0)*8+(counts.dewBlessing||0)*6+(counts.snakeEye||0)*3);
+    value+=Math.min(18,(counts.militaryLink||0)*5+(counts.batesMimic||0)*4+(counts.mimic||0)*3);
+    value+=enemy.filter(fc=>['extremeBeauty','dewBlessing','spellTaunt','spiritBody','colorBlessing','militaryLink','batesMimic','mimic'].includes(rawFieldPassive(fc)?.type)).length*4;
+    value-=enemy.filter(fc=>rawFieldPassive(fc)?.type==='king').length*5;
+    value-=own.filter(fc=>rawFieldPassive(fc)?.type==='spiritBody').length*(s.territory.length>=2?8:0);
+    return {value,adults,revive,colonies,down,armorDeck};
+  }
+  function cpuParadiseSilkUseful(){
+    if(silenceActive())return false;
+    const q=cpuParadiseSilkNeed(), s=state.cpu;
+    const ready=cpuReadyAttackCount(),enemy=fieldActive('player');
+    if(!enemy.length&&ready>=state.player.territory.length+1)return false;
+    // A ready paid summon with a discard partner takes priority over suppression.
+    if(q.revive&&s.hand.some(x=>cpuParadiseAdult(x)&&effectiveCardCost('cpu',x)<=s.cost))return false;
+    if(q.adults>=2)return q.value>=16;
+    if(q.colonies&&q.down>=3&&q.value>=30)return true;
+    if(q.revive)return q.value>=65;
+    return q.value>=(q.adults===1?30:44);
+  }
+  function cpuParadiseSilkBoardValue(){
+    const own=fieldActive('cpu');
+    if(!own.some(fc=>rawFieldPassive(fc)?.type==='silenceAll')||!silenceActive())return 0;
+    const q=cpuParadiseSilkNeed();
+    return Math.min(60,q.value)*.7-(q.revive?26:0);
+  }
   function cpuParadiseBait(hand){
     const s=state.cpu,n=s.bait.length,has=e=>hand.some(x=>def(x).effect===e);
     const adult=hand.some(cpuParadiseAdult),larva=hand.some(cpuParadiseLarva),baitLarva=faceUpBait('cpu').some(cpuParadiseLarva);
@@ -5540,18 +5582,19 @@
       if(c.effect==='substituteArmor')v+=adult&&has('handTempSummon')?48:15;
       if(c.effect==='baitTempSummon')v+=faceUpBait('cpu').some(cpuParadiseAdult)?30:0;
       if(c.effect==='silverThread')v-=12;
-      if(x.cardId===443)v-=8;
+      if(x.cardId===443){const q=cpuParadiseSilkNeed();v+=q.value>=15?Math.min(55,24+q.value*.5):n<5?13:5;}
       if(duplicates>1&&!cpuParadiseAdult(x))v-=5;
       return v;
     };
     const best=[...hand].sort((a,b)=>rank(a)-rank(b))[0];
     if(!best)return null;
+    if(best.cardId===443&&n>=4&&cpuParadiseSilkNeed().value>=15)return null;
     if(n>=6&&rank(best)>12)return null;
     return best;
   }
   function cpuParadiseTempTarget(list,budget){
     const s=state.cpu;
-    const candidates=list.filter(x=>def(x).type==='insect'&&effectiveCardCost('cpu',x)>budget);
+    const candidates=list.filter(x=>def(x).type==='insect'&&effectiveCardCost('cpu',x)>budget&&(x.cardId!==443||cpuParadiseSilkUseful()));
     const armor=s.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)<=budget);
     if(armor)return [...candidates].filter(x=>def(x).cost>=4).sort((a,b)=>(Number(cpuParadiseAdult(b))*50+cpuCardKeepValueBase(b))-(Number(cpuParadiseAdult(a))*50+cpuCardKeepValueBase(a)))[0]||null;
     const adult=candidates.find(cpuParadiseAdult);
@@ -5578,6 +5621,8 @@
       return await playCardFromHand('cpu',evolve);
     }
     if(adult&&usable.includes(adult))return await playCardFromHand('cpu',adult);
+    const silk=usable.find(x=>x.cardId===443);
+    if(silk&&cpuParadiseSilkUseful())return await playCardFromHand('cpu',silk);
     if(larva&&cpuParadiseDiscard()&&canAttackSide('cpu',larva)){
       const a=availableAttacks('cpu',larva).find(a=>a.effect==='paradiseEclosion'&&usableAttack('cpu',larva,a));
       if(a&&await performAttack('cpu',larva,a))return true;
@@ -7554,7 +7599,7 @@
     const resourceNeed=baitGap?-(baitGap*2.3):Math.min(4,state.cpu.bait.length-target)*.35;
 
     return (cpuField-oppField)*2.7+territory+resources+hand+pressure+protection+resourceNeed+colorDev+(cpuTermiteActive()?cpuTermiteEvaluation():0)+(cpuKingActive()?cpuKingEvaluation():0)+(cpuMimicDevActive()?cpuMimicEvaluation():0)+(cpuArmyDevActive()?cpuArmyEvaluation():0)+
-      cpuSearchFutureCpuHandValue()-cpuSearchOpponentHandRisk()*.52+(cpuParadiseActive()?fieldActive('cpu').reduce((v,fc)=>v+(cpuParadiseAdult(fc.inst)?18:0)-(fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor')?cpuFieldThreat(fc,'cpu')*2:0),0):0);
+      cpuSearchFutureCpuHandValue()-cpuSearchOpponentHandRisk()*.52+(cpuParadiseActive()?cpuParadiseSilkBoardValue()+fieldActive('cpu').reduce((v,fc)=>v+(cpuParadiseAdult(fc.inst)?18:0)-(fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor')?cpuFieldThreat(fc,'cpu')*2:0),0):0);
   }
   function cpuSearchActionKey(a){
     return [a.kind,a.uid??'',a.attackIndex??'',a.targetUid??''].join(':');

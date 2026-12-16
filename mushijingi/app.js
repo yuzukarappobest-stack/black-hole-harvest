@@ -61,6 +61,8 @@
   const modal = $('modal');
   let uidCounter = 1;
   let state = null;
+  let challenge=null,challengeTransition=false;
+  const uiChallengeText=s=>s;
   // One-step player-only undo; never copied into speculative CPU search states.
   let baitPlacementUndo = null;
   let modalResolver = null;
@@ -234,6 +236,57 @@
     if (!deck) return false;
     if (deck.randomCount) return Number(deck.randomCount) === CUSTOM_DECK_SIZE && deck.ids.length >= CUSTOM_DECK_SIZE;
     return Array.isArray(deck.ids) && deck.ids.length === CUSTOM_DECK_SIZE && deck.ids.every(id => !!cards[id]);
+  }
+  function environmentDeckPool(){
+    return Object.keys(decks).filter(key=>(key.startsWith('meta')||key==='jewelArmor')&&deckIsBattleReady(decks[key]));
+  }
+  function randomEnvironmentDeck(excluded=[]){
+    const pool=environmentDeckPool().filter(key=>!excluded.includes(key));
+    return pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
+  }
+  function challengeCanContinue(){
+    return !!(challenge&&state?.over&&state.winner==='player'&&state.seriesRound===challenge.played&&challenge.wins===challenge.played&&challenge.wins<3);
+  }
+  function resultButtonLabel(){
+    return challengeCanContinue()?'次の対戦へ':(IS_REWARD_BUILD?'がくしゅうへ':'メニューへ');
+  }
+  async function spinTurnOrder(){
+    const first=Math.random()<.5?'player':'cpu';
+    if(cpuSearchActive())return first;
+    const p=$('orderRoulette'), wheel=$('orderWheel'),label=$('orderResult');
+    p.classList.remove('hidden');wheel.style.transition='none';wheel.style.transform='rotate(0deg)';
+    label.textContent=uiChallengeText('先攻・後攻を抽選中…');
+    await sleep(45);
+    // The pointer sits at the top. The red half is initially on the right.
+    wheel.style.transition='transform 1.65s cubic-bezier(.12,.65,.12,1)';
+    wheel.style.transform='rotate('+ (1440+(first==='player'?270:90)) +'deg)';
+    await sleep(1700);
+    label.textContent=uiChallengeText(first==='player'?'あなたが先攻！':'あなたが後攻！');
+    await sleep(650);p.classList.add('hidden');
+    return first;
+  }
+  async function advanceChallenge(){
+    if(challengeTransition||!challengeCanContinue())return false;
+    const series=challenge, prev=state;challengeTransition=true;
+    try{
+      hideResultPopup();
+      const cpuRef=randomEnvironmentDeck(series.used);
+      if(!cpuRef){challenge=null;returnToLearning();return false;}
+      const first=await spinTurnOrder();
+      if(challenge!==series||state!==prev||!challengeCanContinue())return false;
+      return await startGame(series.playerRef,cpuRef,first,{blind:true,series,continuation:true});
+    }finally{challengeTransition=false;}
+  }
+  function resultPrimaryAction(){
+    if(challengeTransition)return;
+    if(challengeCanContinue())return advanceChallenge();
+    challenge=null;returnToLearning();
+  }
+  function updateChallengeResult(winner){
+    if(!challenge||!state.seriesRound||state.seriesRecorded)return;
+    state.seriesRecorded=true;
+    if(winner==='player')challenge.wins++;
+    else challenge.failed=true;
   }
   function battleDeckOptions() {
     const builtIn = Object.entries(decks).map(([ref, deck]) => ({
@@ -1109,7 +1162,8 @@
     if(cpuSearchActive())return;
     const p=state.player,c=state.cpu;
     $('playerDeckName').textContent=p.deckName;
-    $('cpuDeckName').textContent=c.deckName;
+    $('cpuDeckName').textContent=uiChallengeText(state.blindOpponent&&!state.over?'ランダム環境・非公開':c.deckName);
+    const badge=$('challengeProgress');if(badge){badge.classList.toggle('hidden',!state.seriesRound);badge.textContent=state.seriesRound?uiChallengeText('🏆 3連勝バトル　'+state.seriesRound+' / 3 戦　'+(challenge?.wins||0)+' 勝'):'';}
     $('playerDeckCount').textContent=p.deck.length;
     $('cpuDeckCount').textContent=c.deck.length;
     $('playerHandCount').textContent=p.hand.length;
@@ -1281,7 +1335,7 @@
   function renderActions(){
     const bar=$('actionBar'); bar.innerHTML='';
     if(state.over){
-      const b=btn(IS_REWARD_BUILD?'がくしゅうへ':'メニューへ','action-btn',()=>returnToLearning());bar.appendChild(b);return;
+      const b=btn(uiChallengeText(resultButtonLabel()),'action-btn',resultPrimaryAction);bar.appendChild(b);return;
     }
     if(state.turn!=='player')return;
     if(state.phase==='set'){
@@ -1403,11 +1457,18 @@
     return !fc.attacked;
   }
 
-  async function startGame(playerDeckRef, cpuDeckRef, firstSide){
-    if(!hasBattleAccess()){refreshBattleGate();return false;}
+  async function startGame(playerDeckRef, cpuDeckRef, firstSide, options={}){
+    const continuation=options.continuation===true&&options.series===challenge&&challengeCanContinue()&&challengeTransition;
+    if(!continuation&&!hasBattleAccess()){refreshBattleGate();return false;}
+    if(options.continuation&&!continuation)return false;
+    if(!['player','cpu'].includes(firstSide))return false;
     const playerDeck=resolveDeckDefinition(playerDeckRef),cpuDeck=resolveDeckDefinition(cpuDeckRef);
     if(!deckIsBattleReady(playerDeck)||!deckIsBattleReady(cpuDeck))return false;
-    if(!consumeBattleAccess())return false;
+    if(!continuation&&!consumeBattleAccess())return false;
+    if(!options.series)challenge=null;
+    else if(options.series!==challenge)return false;
+    if(challenge){challenge.played++;challenge.used.push(cpuDeckRef);}
+    hideResultPopup();hideCpuNotice();
     baitPlacementUndo=null;
     uidCounter=1;
     state={player:makeSide(playerDeckRef,false),cpu:makeSide(cpuDeckRef,true),turn:firstSide,turnSeq:1,turnNo:1,phase:'draw',over:false,winner:null,log:[],chain:null,busy:false,
@@ -1425,31 +1486,47 @@
       resolvingSpellUntargeted:false,
       resolvingSpellSide:null,
       noFlyOutSide:null,noFlyOutTurn:0,
-      cpuDifficulty};
+      cpuDifficulty,blindOpponent:!!options.blind,seriesRound:challenge?.played||0,seriesRecorded:false};
     startScreen.classList.add('hidden'); gameScreen.classList.remove('hidden');
-    log(`対戦開始！ あなたは「${state.player.deckName}」、CPUは「${state.cpu.deckName}」を使用。`);
+    log(state.blindOpponent?`対戦開始！ あなたは「${state.player.deckName}」、CPUはランダム環境デッキ（非公開）。`:`対戦開始！ あなたは「${state.player.deckName}」、CPUは「${state.cpu.deckName}」を使用。`);
+    if(state.seriesRound)log(`3連勝バトル 第${state.seriesRound}戦`);
     log(`CPUのつよさ：${cpuDifficultyLabel(state.cpuDifficulty)}`);
     log(`${state.turn==='player'?'あなた':'CPU'}が先攻です。`);
     render();
     await beginTurn();
   }
   async function chooseTurnOrder(playerDeckRef){
-    if(!hasBattleAccess()){refreshBattleGate();return;}
+    if(challengeTransition||!hasBattleAccess()){refreshBattleGate();return;}
     const playerDeck=resolveDeckDefinition(playerDeckRef);if(!deckIsBattleReady(playerDeck))return;
-    const cpuOptions=battleDeckOptions().map(item=>({value:item.ref,title:item.name,detail:item.detail}));
-    cpuOptions.push({value:null,title:'やめる',detail:''});
-    const cpuDeckRef=await choose(cpuOptions,`あなた：${playerDeck.name}\nCPUが使うデッキを選んでください。`,'CPUのデッキ');
+    const cpuOptions=[
+      {value:'@streak',title:'🏆 ランダム環境・3連勝バトル',detail:'相手は非公開・3勝でクリア。負け・引き分けで終了。先攻後攻は毎回ルーレット。'},
+      {value:'@blind',title:'🎲 ランダム環境デッキ',detail:'環境・AI開発デッキから1つ抽選。対戦終了まで非公開。'},
+      ...battleDeckOptions().map(item=>({value:item.ref,title:item.name,detail:item.detail})),
+      {value:null,title:'やめる',detail:''}
+    ];
+    const choice=await choose(cpuOptions,`あなた：${playerDeck.name}\nCPUが使うデッキを選んでください。`,'CPUのデッキ');
+    if(!choice)return;
+    const seriesMode=choice==='@streak',blind=seriesMode||choice==='@blind';
+    const cpuDeckRef=blind?randomEnvironmentDeck():choice;
     if(!cpuDeckRef)return;
-    const firstSide=await choose([
+    const order=seriesMode?'random':await choose([
+      {value:'random',title:'🎡 ランダム',detail:'ルーレットで先攻・後攻を50%ずつ抽選'},
       {value:'player',title:'先攻',detail:'あなたから開始。先攻1ターン目はドローなし'},
       {value:'cpu',title:'後攻',detail:'CPUが先攻。あなたは後攻で開始'},
       {value:null,title:'やめる',detail:''}
-    ],`あなた：${playerDeck.name}\nCPU：${resolveDeckDefinition(cpuDeckRef).name}`,'先攻・後攻');
-    if(!firstSide)return;
-    await startGame(playerDeckRef,cpuDeckRef,firstSide);
+    ],`あなた：${playerDeck.name}\nCPU：${blind?'ランダム環境・非公開':resolveDeckDefinition(cpuDeckRef).name}`,'先攻・後攻');
+    if(!order||challengeTransition||!hasBattleAccess())return;
+    challengeTransition=true;
+    try{
+      challenge=seriesMode?{playerRef:playerDeckRef,played:0,wins:0,used:[],failed:false}:null;
+      const first=order==='random'?await spinTurnOrder():order;
+      await startGame(playerDeckRef,cpuDeckRef,first,{blind,series:challenge});
+    }finally{challengeTransition=false;}
   }
 
   function showStart(){
+    challenge=null;
+    $('orderRoulette')?.classList.add('hidden');
     closeDiscardViewer();
     hideCpuNotice();
     hideResultPopup();
@@ -8264,12 +8341,23 @@
     if(winner==='player'){p.classList.add('win');title.textContent='勝ち！';}
     else if(winner==='cpu'){p.classList.add('lose');title.textContent='負け…';}
     else{p.classList.add('draw');title.textContent='引き分け';}
-    detail.textContent=text;
+    if(state?.blindOpponent)text+='\n対戦相手：'+state.cpu.deckName;
+    if(state?.seriesRound&&challenge){
+      const clear=challenge.wins===3;
+      if(clear)title.textContent='🏆 3連勝クリア！';
+      else if(winner==='player')title.textContent='🎉 '+challenge.wins+'連勝！';
+      else title.textContent='チャレンジ終了';
+      text+='\n'+(clear?'全3戦勝利！':winner==='player'?'次の相手に挑戦！':'連勝記録：'+challenge.wins+'勝');
+    }
+    detail.textContent=uiChallengeText(text);
+    $('resultRestartBtn').textContent=uiChallengeText(resultButtonLabel());
   }
   function finishGame(winner,text){
     state.over=true;state.winner=winner;state.chain=null;state.phase='';
     if(cpuSearchActive())return;
     closeDiscardViewer();
+    updateChallengeResult(winner);
+    if(state.blindOpponent)log('対戦相手：'+state.cpu.deckName);
     message(text);log(text);render();showResultPopup(winner,text);
   }
 
@@ -8398,8 +8486,8 @@
   async function confirmYesNo(text,title){const v=await choose([{value:true,title:'はい',detail:''},{value:false,title:'いいえ',detail:''}],text,title);return !!v;}
 
   bindDiscardViewer();
-  $('resultRestartBtn').addEventListener('click',()=>returnToLearning());
-  $('newGameBtn').addEventListener('click',()=>returnToLearning());
+  $('resultRestartBtn').addEventListener('click',resultPrimaryAction);
+  $('newGameBtn').addEventListener('click',()=>{challenge=null;returnToLearning();});
   $('learningBtn')?.addEventListener('click',()=>returnToLearning());
   $('deckBuilderBtn').addEventListener('click',()=>openDeckBuilder());
   $('builderBackBtn').addEventListener('click',()=>closeDeckBuilder());

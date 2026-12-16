@@ -328,3 +328,15 @@ body.kids-mode #customDeckChoices .custom-deck-choice small::after{content:"ã˜ã
 .discard-hidden-card .card-back{width:65px;height:87px}
 .discard-viewer-grid>.empty-zone{grid-column:1/-1;padding:25px 10px;text-align:center}
 @media(max-width:520px){.discard-viewer{padding:10px}.discard-viewer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.discard-viewer-grid .card-art{height:74px}}
+
+/* Blind environment challenge and turn-order roulette */
+.challenge-progress{padding:8px 12px;margin-bottom:8px;border-radius:10px;background:#fff1c6;color:#563900;font-weight:800;text-align:center;}
+.order-roulette{position:fixed;inset:0;z-index:10000;background:rgba(12,20,17,.88);display:grid;place-items:center;padding:20px;}
+.order-roulette.hidden,.challenge-progress.hidden{display:none;}
+.order-card{width:min(100%,350px);box-sizing:border-box;background:#fffaf0;border:3px solid #d2ae58;border-radius:24px;padding:24px 16px;text-align:center;color:#202a22;box-shadow:0 12px 48px #0008;}
+.order-card h2{font-size:1.2rem;margin:0 0 18px;}
+.order-wheel-wrap{position:relative;width:min(220px,65vw);aspect-ratio:1;margin:12px auto 20px;}
+.order-wheel{position:absolute;inset:0;border:6px solid #e6c46a;border-radius:50%;background:conic-gradient(#cc4f49 0deg 180deg,#376da4 180deg 360deg);box-shadow:0 3px 14px #0004;display:flex;align-items:center;justify-content:space-around;font-size:1.25rem;font-weight:900;color:white;text-shadow:0 1px 4px #0008;}
+.order-wheel span:first-child{order:2}.order-wheel span:last-child{order:1}.order-pointer{position:absolute;z-index:2;top:-17px;left:50%;transform:translateX(-50%);font-size:32px;color:#e0a428;text-shadow:0 1px 2px #222;}
+#orderResult{display:block;min-height:1.5em;font-size:1.25rem;}.result-text{white-space:pre-line;}
+@media(prefers-reduced-motion:reduce){.order-wheel{transition-duration:.01s!important;}}

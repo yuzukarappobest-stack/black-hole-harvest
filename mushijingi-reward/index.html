@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover, user-scalable=yes" />
   <meta name="theme-color" content="#172117" />
   <title>蟲神器 SOLO - 学習ごほうび</title>
-  <link rel="stylesheet" href="./styles.css?v=24-discard" />
+  <link rel="stylesheet" href="./styles.css?v=25-streak" />
 </head>
 <body>
   <div id="kidsGuide" class="kids-guide hidden" aria-live="polite"></div>
@@ -21,7 +21,7 @@
     <main>
       <section id="startScreen" class="start-screen panel">
         <h2>蟲神器 SOLO</h2>
-        <p>デッキ作りはいつでもできます。CPU対戦は、がくしゅうをクリアしたあとに1回遊べます。</p>
+        <p>デッキ作りはいつでもできます。学習クリア後に1回対戦、または3連勝バトルに挑戦できます。</p>
 
         <div class="start-actions">
           <button id="deckBuilderBtn" class="menu-action primary" type="button">
@@ -179,7 +179,7 @@
 
         <div class="rules-note">
           <b>対戦ルール</b>
-          <span>CPU対戦は学習後に1回だけ。デッキ作成・編集・保存はいつでもできます。</span>
+          <span>学習後に通常対戦1回、または3連勝バトル1回。デッキ作成・編集・保存はいつでもできます。</span>
         </div>
       </section>
 
@@ -309,6 +309,7 @@
         </section>
 
         <section class="battle-center panel">
+          <div id="challengeProgress" class="challenge-progress hidden" aria-live="polite"></div>
           <div class="turn-strip">
             <span id="turnLabel">準備中</span>
             <span id="phaseLabel"></span>
@@ -366,6 +367,14 @@
     </main>
   </div>
 
+  <div id="orderRoulette" class="order-roulette hidden" role="dialog" aria-modal="true" aria-label="先攻後攻ルーレット">
+    <div class="order-card">
+      <h2>🎡 先攻・後攻ルーレット</h2>
+      <div class="order-wheel-wrap"><span class="order-pointer">▼</span><div id="orderWheel" class="order-wheel"><span>先攻</span><span>後攻</span></div></div>
+      <strong id="orderResult" aria-live="polite">抽選中…</strong>
+    </div>
+  </div>
+
   <div id="resultPopup" class="result-popup hidden" role="dialog" aria-modal="true">
     <div class="result-card">
       <div id="resultTitle" class="result-title"></div>
@@ -404,6 +413,6 @@
   <script src="./cards.js?v=44-paradise"></script>
   <script src="./engine.js?v=15"></script>
   <script src="./ai-policy.js?v=047ede8274fe"></script>
-  <script src="./app.js?v=73-paradise-silk"></script>
+  <script src="./app.js?v=74-streak"></script>
 </body>
 </html>

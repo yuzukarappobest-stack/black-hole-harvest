@@ -4,10 +4,14 @@ on:
   push:
     paths:
       - 'mushijingi/**'
+      - 'mushijingi-reward/**'
+      - 'tests/mushijingi-bait-undo.cjs'
       - '.github/workflows/mushijingi-dev-ci.yml'
   pull_request:
     paths:
       - 'mushijingi/**'
+      - 'mushijingi-reward/**'
+      - 'tests/mushijingi-bait-undo.cjs'
       - '.github/workflows/mushijingi-dev-ci.yml'
 
 jobs:
@@ -46,3 +50,5 @@ jobs:
           }
           console.log('Exact-state CPU invariants OK');
           NODE
+      - name: Verify bait placement undo in both builds
+        run: node tests/mushijingi-bait-undo.cjs

@@ -1821,6 +1821,7 @@
     if(!list.length)return null;
     if(side==='player')return await chooseInstances(text,list);
     if(cpuPeruvianActive()){
+      if(String(text).includes('場に出すエサの虫'))return cpuPeruvianFlashTarget(list);
       if(/裏向きにする.*エサ/.test(String(text)))return cpuCounterFlip(list);
       if(String(text).includes('白銀蜘蛛の糸'))return [...list].sort((a,b)=>def(b).hp-def(a).hp||cpuMaxPrintedAttack(def(b))-cpuMaxPrintedAttack(def(a)))[0];
       if(/捨て札.*手札|手札に加える.*虫/.test(String(text)))return [...list].sort((a,b)=>Number(b.cardId===801)*30+cpuCardKeepValueBase(b)-Number(a.cardId===801)*30-cpuCardKeepValueBase(a))[0];
@@ -5922,7 +5923,10 @@
       if(x.cardId===801)v+=65;
       if(x.cardId===34)v+=cpuPhalanxArmorThreat()?35:18;
       if(c.type==='insect'&&c.cost>=5&&tama)v+=20;
-      if(c.id===240)v+=n<=2?35:10;
+      if([240,829].includes(c.id))v+=n<=3?38:15;
+      if(c.effect==='baitBoost')v+=n<5?55:-10;
+      if(c.effect==='baitTempSummon')v+=faceUpBait('cpu').some(y=>def(y).cost>=5)?35:10;
+      if(c.id===801&&n<4&&hand.some(y=>y.cardId===123)&&!faceUpBait('cpu').some(y=>def(y).cost>=5))v-=65;
       if(c.id===419)v+=danger?30:4;
       if(c.effect==='handTempSummon')v+=big?40:18;
       if(c.effect==='substituteArmor')v+=big&&tama?45:own.some(fc=>def(fc.inst).cost>=5)?28:8;
@@ -5949,6 +5953,7 @@
     };
     return s.hand.filter(x=>score(x)>0).sort((a,b)=>score(b)-score(a))[0]||null;
   }
+  function cpuPeruvianFlashTarget(list=faceUpBait('cpu')){const s=state.cpu,opp=attackableTargets('cpu'),armor=s.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)+1<=s.cost),lethal=!fieldActive('player').length&&cpuReadyAttackCount()+1>=state.player.territory.length+1;if(s.bait.length<3&&!lethal&&!armor)return null;return list.filter(x=>def(x).type==='insect'&&def(x).cost>=5&&(lethal||armor||opp.some(t=>cpuMaxPrintedAttack(def(x))*cpuPhalanxTargetMultiplier(def(x).color,t)>=maxHp(t)-t.damage||x.cardId===801))).sort((a,b)=>Number(b.cardId===801)*30+cpuCardKeepValueBase(b)-Number(a.cardId===801)*30-cpuCardKeepValueBase(a))[0]||null;}
   function cpuPeruvianArmorTargets(inst){return fieldActive('cpu').filter(fc=>def(fc.inst).cost>=5&&!hasAttachment(fc,'substituteArmor')&&canAttachEnhancement(fc,inst)&&effectiveCardCost('cpu',inst,fc)<=state.cpu.cost);}
   function cpuPeruvianRemovalTargets(inst){
     const c=def(inst),s=state.cpu;
@@ -5972,6 +5977,8 @@
   async function cpuPeruvianComboAction(usable){
     const armor=usable.find(x=>x.cardId===102),temp=armor&&cpuPeruvianArmorTargets(armor).find(fc=>fc.temporaryDestroyTurn===state.turnSeq);
     if(temp)return cpuExecuteDeepSearchAction({kind:'hand',uid:armor.uid,targetUid:temp.inst.uid});
+    const flash=usable.find(x=>x.cardId===123);
+    if(flash&&state.cpu.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)+1<=state.cpu.cost))return playCardFromHand('cpu',flash);
     const tama=usable.find(x=>x.cardId===125);
     if(tama&&state.cpu.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)<=state.cpu.cost)&&!fieldActive('cpu').some(fc=>fc.temporaryDestroyTurn===state.turnSeq))return playCardFromHand('cpu',tama);
     const choices=[];
@@ -6386,6 +6393,7 @@
     return ready+1>=hitsNeeded;
   }
   function cpuShouldUseBaitTempSummon(){
+    if(cpuPeruvianActive())return !!cpuPeruvianFlashTarget();
     if(cpuParadiseActive()){const s=state.cpu,flash=s.hand.find(x=>x.cardId===123);return !!(flash&&cpuParadiseTempTarget(faceUpBait('cpu'),s.cost-effectiveCardCost('cpu',flash)));}
     if(cpuBeeDevActive())return !!cpuBeeTempChoices(faceUpBait('cpu'),null,true).length;
     if(cpuSumatraActive())return !!cpuSumatraTempChoices(faceUpBait('cpu'),null,true).length;
@@ -7198,7 +7206,7 @@
     const c=def(inst),arch=cpuDeckArchetype();
     if(!c)return 0;
     let b=0;
-    if(arch==='peruvian'&&cpuPeruvianActive())return c.id===801?28:c.effect==='handTempSummon'?25:c.effect==='silverThread'?35:c.effect==='substituteArmor'?18:c.effect==='addTerritory'&&state.cpu.territory.length<=2?30:0;
+    if(arch==='peruvian'&&cpuPeruvianActive())return c.id===801?28:c.effect==='handTempSummon'?25:c.effect==='silverThread'?35:c.effect==='substituteArmor'?18:c.effect==='addTerritory'&&state.cpu.territory.length<=2?30:c.effect==='baitBoost'&&state.cpu.bait.length<5?45:c.id===829?18:0;
     if(arch==='phalanx')return cpuPhalanxActive()?cpuPhalanxActionBonus(inst):0;
     if(arch==='armyAnt'){
       const links=fieldActive('cpu').filter(fc=>passiveOfField(fc)?.type==='militaryLink').length;

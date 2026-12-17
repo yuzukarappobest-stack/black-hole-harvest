@@ -5805,15 +5805,25 @@
   }
   function cpuPeruvianActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='peruvian';}
   function cpuPeruvianDiscard(){return discardSummonBlocked()?[]:visibleDiscard('cpu').filter(x=>def(x).type==='insect');}
+  // Peruvian v2: keep actionable answers, evaluate public-board tempo before ramp.
+  function cpuPeruvianRemovalPriority(inst,budget){
+    if(effectiveCardCost('cpu',inst)>budget)return [];
+    return cpuPeruvianRemovalTargets(inst).filter(t=>{
+      const hp=maxHp(t)-t.damage;
+      return cpuKingShotProbe||t.attachments.length>0||hp>=1000||state.cpu.territory.length<=2||state.player.territory.length===0;
+    }).sort((a,b)=>cpuFieldThreat(b,'player')-cpuFieldThreat(a,'player'));
+  }
   function cpuPeruvianBait(hand){
     const s=state.cpu,n=s.bait.length,opp=fieldActive('player'),own=fieldActive('cpu'),danger=s.territory.length<=2||opp.length>=own.length+2;
     const big=hand.some(x=>def(x).type==='insect'&&def(x).cost>=5),tama=hand.some(x=>x.cardId===125);
+    const protectedRemoval=hand.filter(x=>['destroyOpponent','burn1000'].includes(def(x).effect)&&cpuPeruvianRemovalPriority(x,n+1).length);
     const rank=x=>{const c=def(x);let v=cpuCardKeepValueBase(x);
+      if(protectedRemoval.includes(x))v+=130;
       if(x.cardId===801)v+=65;
       if(x.cardId===34)v+=cpuPhalanxArmorThreat()?35:18;
       if(c.type==='insect'&&c.cost>=5&&tama)v+=20;
       if([240,829].includes(c.id))v+=n<=3?38:15;
-      if(c.effect==='baitBoost')v+=n<5?55:-10;
+      if(c.effect==='baitBoost')v+=n<5&&!protectedRemoval.length?55:-10;
       if(c.effect==='baitTempSummon')v+=faceUpBait('cpu').some(y=>def(y).cost>=5)?35:10;
       if(c.id===801&&n<4&&hand.some(y=>y.cardId===123)&&!faceUpBait('cpu').some(y=>def(y).cost>=5))v-=65;
       if(c.id===419)v+=danger?30:4;
@@ -5822,48 +5832,74 @@
       if(c.effect==='addTerritory')v+=danger?55:8;
       if(c.effect==='silverThread')v+=cpuPeruvianDiscard().filter(y=>def(y).cost>=4).length>=2?45:5;
       if(c.effect==='recoverInsect')v+=cpuPeruvianDiscard().some(y=>y.cardId===801)?22:0;
-      if(['destroyOpponent','burn1000'].includes(c.effect))v+=opp.length?20:12;
+      if(['destroyOpponent','burn1000'].includes(c.effect))v+=opp.length?30:22;
       if(hand.filter(y=>y.cardId===x.cardId).length>1&&x.cardId!==801)v-=8;
       return v;};
     const best=[...hand].sort((a,b)=>rank(a)-rank(b))[0];if(!best)return null;
+    if(protectedRemoval.includes(best)&&protectedRemoval.some(x=>cpuPeruvianRemovalPriority(x,n).length))return null;
     if(n>=6)return hand.length>=4&&rank(best)<13?best:null;
+    if(n>=4&&hand.length===1&&def(best).type==='insect'&&effectiveCardCost('cpu',best)<=n&&(!own.length||opp.length))return null;
     if(n>=4&&rank(best)>50&&hand.length<=2&&(own.length||cpuPeruvianDiscard().some(y=>y.cardId===801)))return null;
     return best;
   }
-  function cpuPeruvianTempTarget(excludeUid=null){
-    const s=state.cpu,opp=attackableTargets('cpu'),armor=s.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)<=s.cost),lethal=!fieldActive('player').length&&cpuReadyAttackCount()+1>=state.player.territory.length+1;
-    const score=x=>{const c=def(x);
-      if(c.type!=='insect'||c.cost<5||x.uid===excludeUid)return -100;
-      if(effectiveCardCost('cpu',x)<=s.cost&&!lethal&&!cpuKingShotProbe)return -100;
-      let v=armor?25:0;
-      for(const t of opp){const d=cpuMaxPrintedAttack(c)*cpuPhalanxTargetMultiplier(c.color,t),hp=maxHp(t)-t.damage;
-        v=Math.max(v,(armor?25:0)+(d>=hp?30+cpuFieldThreat(t,'player'):x.cardId===801?Math.min(35,d/45):x.cardId===34&&hp>1500?30:0));}
-      return v+(x.cardId===801&&(opp.length||armor)?20:0)+(lethal?60:0);
-    };
-    return s.hand.filter(x=>score(x)>0).sort((a,b)=>score(b)-score(a))[0]||null;
+  function cpuPeruvianTempValue(x,armor,lethal){
+    const c=def(x),opp=attackableTargets('cpu');
+    if(c.type!=='insect'||c.cost<5)return -100;
+    if(lethal)return 100+cpuMaxPrintedAttack(c)/100;
+    let best=armor?25+c.hp/200:0;
+    for(const t of opp){
+      const hp=maxHp(t)-t.damage,d=cpuMaxPrintedAttack(c)*cpuPhalanxTargetMultiplier(c.color,t);
+      const kill=d>=hp, bounce=c.attacks.some(a=>a.effect==='bounceOnce');
+      const threat=cpuFieldThreat(t,'player'),shield=hasAttachment(t,'substituteArmor');
+      let value=kill&&!shield?42+threat:bounce?32+threat+(t.attachments.length?14:0):c.id===801?Math.min(24,d/65)+(armor?6:0):0;
+      if(!kill&&!bounce&&c.id===801&&state.cpu.territory.length<=1&&!armor)value-=12;
+      best=Math.max(best,value+(armor?25+c.hp/200:0));
+    }
+    return best;
   }
-  function cpuPeruvianFlashTarget(list=faceUpBait('cpu')){const s=state.cpu,opp=attackableTargets('cpu'),armor=s.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)+1<=s.cost),lethal=!fieldActive('player').length&&cpuReadyAttackCount()+1>=state.player.territory.length+1;if(s.bait.length<3&&!lethal&&!armor)return null;return list.filter(x=>def(x).type==='insect'&&def(x).cost>=5&&(lethal||armor||opp.some(t=>cpuMaxPrintedAttack(def(x))*cpuPhalanxTargetMultiplier(def(x).color,t)>=maxHp(t)-t.damage||x.cardId===801))).sort((a,b)=>Number(b.cardId===801)*30+cpuCardKeepValueBase(b)-Number(a.cardId===801)*30-cpuCardKeepValueBase(a))[0]||null;}
+  function cpuPeruvianTempTarget(excludeUid=null){
+    const s=state.cpu,armor=s.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)<=s.cost),lethal=!fieldActive('player').length&&cpuReadyAttackCount()+1>=state.player.territory.length+1;
+    const score=x=>x.uid===excludeUid||effectiveCardCost('cpu',x)<=s.cost&&!lethal&&!cpuKingShotProbe?-100:cpuPeruvianTempValue(x,armor,lethal);
+    return s.hand.filter(x=>score(x)>=15).sort((a,b)=>score(b)-score(a)||cpuCardKeepValueBase(b)-cpuCardKeepValueBase(a))[0]||null;
+  }
+  function cpuPeruvianFlashTarget(list=faceUpBait('cpu')){
+    const s=state.cpu,armor=s.hand.some(x=>x.cardId===102&&effectiveCardCost('cpu',x)+1<=s.cost),lethal=!fieldActive('player').length&&cpuReadyAttackCount()+1>=state.player.territory.length+1;
+    if(s.bait.length<3&&!lethal&&!armor)return null;
+    return list.filter(x=>cpuPeruvianTempValue(x,armor,lethal)>=15).sort((a,b)=>cpuPeruvianTempValue(b,armor,lethal)-cpuPeruvianTempValue(a,armor,lethal)||cpuCardKeepValueBase(b)-cpuCardKeepValueBase(a))[0]||null;
+  }
   function cpuPeruvianArmorTargets(inst){return fieldActive('cpu').filter(fc=>def(fc.inst).cost>=5&&!hasAttachment(fc,'substituteArmor')&&canAttachEnhancement(fc,inst)&&effectiveCardCost('cpu',inst,fc)<=state.cpu.cost);}
   function cpuPeruvianRemovalTargets(inst){
     const c=def(inst),s=state.cpu;
-    return cpuPhalanxRemovalTargets().filter(t=>{const hp=maxHp(t)-t.damage;if(cpuPhalanxReadyDamage(t)>=hp)return false;if(c.effect==='burn1000'&&hp>1000)return false;return s.territory.length<=2||cpuKingShotProbe||hp>=500||t.attachments.length||[804,443,746].includes(t.inst.cardId);});
+    return cpuPhalanxRemovalTargets().filter(t=>{const hp=maxHp(t)-t.damage;if(!cpuKingShotProbe&&cpuPhalanxReadyDamage(t)>=hp)return false;if(c.effect==='burn1000'&&hp>1000)return false;return s.territory.length<=2||cpuKingShotProbe||hp>=500||t.attachments.length||[804,443,746].includes(t.inst.cardId);});
   }
   function cpuPeruvianSilverUseful(){return cpuPeruvianDiscard().filter(x=>def(x).cost>=4).length>=2;}
   function cpuPeruvianReviveUseful(){
     const s=state.cpu;
     if(s.hand.some(x=>x.cardId===348&&cpuPeruvianSilverUseful()&&canUseHandCard('cpu',x)))return false;
     if(s.hand.some(x=>x.cardId===801&&effectiveCardCost('cpu',x)<=s.cost))return false;
-    if(!fieldActive('player').length&&cpuReadyAttackCount()>=state.player.territory.length+1)return false;
+    const opp=fieldActive('player');
+    if(s.hand.some(x=>['destroyOpponent','burn1000'].includes(def(x).effect)&&cpuPeruvianRemovalPriority(x,s.cost).length))return false;
+    if(opp.some(t=>effectiveColor(t)==='blue'&&maxHp(t)-t.damage>1100)&&s.hand.some(x=>def(x).type==='insect'&&def(x).color==='green'&&effectiveCardCost('cpu',x)<=s.cost&&opp.some(t=>cpuMaxPrintedAttack(def(x))*cpuPhalanxTargetMultiplier(def(x).color,t)>=maxHp(t)-t.damage)))return false;
+    if(!opp.length&&cpuReadyAttackCount()>=state.player.territory.length+1)return false;
     if(fieldActive('player').some(t=>effectiveColor(t)==='red'&&maxHp(t)-t.damage>1100)&&s.hand.some(x=>def(x).type==='insect'&&def(x).color==='blue'&&effectiveCardCost('cpu',x)<=s.cost))return false;
     return true;
   }
   function cpuPeruvianEvaluation(){
     let v=0;
-    for(const t of fieldActive('player'))v+=(t.persistentDamage||0)/45;
+    for(const t of fieldActive('player'))v+=(t.persistentDamage||0)/65;
     for(const fc of fieldActive('cpu')){v-=(fc.persistentDamage||0)/50;if(fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor'))v-=cpuFieldThreat(fc,'cpu')*(fc.inst.cardId===801?1.35:2.2);else if(fc.inst.cardId===801)v+=14+(hasAttachment(fc,'substituteArmor')?12:0);}
     return v+cpuPeruvianDiscard().filter(x=>x.cardId===801).length*(state.cpu.bait.length>=5?20:9);
   }
   async function cpuPeruvianComboAction(usable){
+    const s=state.cpu,opp=fieldActive('player');
+    // Do not spend on ramp or revive when the only blocker can be removed now.
+    for(const inst of usable.filter(x=>['destroyOpponent','burn1000'].includes(def(x).effect))){
+      const t=cpuPeruvianRemovalPriority(inst,s.cost)[0];
+      if(!t||opp.length!==1)continue;
+      const hp=maxHp(t)-t.damage;
+      const body=usable.some(x=>def(x).type==='insect'&&cpuMaxPrintedAttack(def(x))*cpuPhalanxTargetMultiplier(def(x).color,t)>=hp&&!hasAttachment(t,'substituteArmor'));
+      if(!body&&(hp>=1500||t.attachments.length||s.territory.length<=1||state.player.territory.length===0))return cpuExecuteDeepSearchAction({kind:'hand',uid:inst.uid,targetUid:t.inst.uid});
+    }
     const armor=usable.find(x=>x.cardId===102),temp=armor&&cpuPeruvianArmorTargets(armor).find(fc=>fc.temporaryDestroyTurn===state.turnSeq);
     if(temp)return cpuExecuteDeepSearchAction({kind:'hand',uid:armor.uid,targetUid:temp.inst.uid});
     const flash=usable.find(x=>x.cardId===123);
@@ -5876,7 +5912,7 @@
       for(const t of attackTargetsForTechnique('cpu',ats[idx])){const dmg=cpuColorDevDamage(fc,ats[idx],t),hp=maxHp(t)-t.damage;if(dmg>0)choices.push({fc,t,idx,dmg,hp,score:(dmg>=hp?45:0)+Math.min(dmg,hp)/45+cpuFieldThreat(t,'player')+(t.attachments.length?12:0)});}
     }
     const best=choices.sort((a,b)=>b.score-a.score)[0];
-    if(best&&(best.dmg>=best.hp||best.dmg>=900&&best.hp>=1200))return cpuExecuteDeepSearchAction({kind:'attack',uid:best.fc.inst.uid,attackIndex:best.idx,targetUid:best.t.inst.uid});
+    if(best&&(best.dmg>=best.hp||best.dmg>=900&&cpuPhalanxReadyDamage(best.t)>=best.hp))return cpuExecuteDeepSearchAction({kind:'attack',uid:best.fc.inst.uid,attackIndex:best.idx,targetUid:best.t.inst.uid});
     return false;
   }
   function cpuPhalanxActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='phalanx';}
@@ -7957,7 +7993,10 @@
       else score+=Math.min(dmg,remain)/180;
     }
     if(['bounceOnce','flip','mantisCombo','queenOviposition','multiTwo','materialGather'].includes(attack.effect))score+=7;
-    if(side==='cpu'&&cpuPeruvianActive()&&target&&attack.effect==='persistentDamage')score+=Math.min(maxHp(target)-target.damage,cpuColorDevDamage(fc,attack,target))/45+(target.attachments.length?15:0);
+    if(side==='cpu'&&cpuPeruvianActive()&&target){
+      if(attack.effect==='persistentDamage')score+=Math.min(maxHp(target)-target.damage,cpuColorDevDamage(fc,attack,target))/80;
+      if(attack.effect==='bounceOnce')score+=cpuFieldThreat(target,'player')+(target.attachments.length?18:0);
+    }
     if(side==='cpu'&&cpuPhalanxActive()&&target){const dmg=cpuColorDevDamage(fc,attack,target),hp=maxHp(target)-target.damage;if(dmg>0&&cpuPhalanxReadyDamage(target)>=hp)score+=target.attachments.length||target.inst.cardId===804?32:10;}
     if(side==='cpu'&&cpuParadiseActive()&&attack.effect==='paradiseEclosion'&&cpuParadiseDiscard())score+=60;
     if(side==='cpu'&&cpuColorDevActive())score+=cpuColorDevAttackBonus(fc,attack,target);

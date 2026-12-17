@@ -6,12 +6,14 @@ on:
       - 'mushijingi/**'
       - 'mushijingi-reward/**'
       - 'tests/mushijingi-bait-undo.cjs'
+      - 'tests/mushijingi-peruvian-removal.cjs'
       - '.github/workflows/mushijingi-dev-ci.yml'
   pull_request:
     paths:
       - 'mushijingi/**'
       - 'mushijingi-reward/**'
       - 'tests/mushijingi-bait-undo.cjs'
+      - 'tests/mushijingi-peruvian-removal.cjs'
       - '.github/workflows/mushijingi-dev-ci.yml'
 
 jobs:
@@ -52,3 +54,6 @@ jobs:
           NODE
       - name: Verify bait placement undo in both builds
         run: node tests/mushijingi-bait-undo.cjs
+
+      - name: Verify Peruvian removal priority and flower armor aura
+        run: node tests/mushijingi-peruvian-removal.cjs

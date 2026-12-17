@@ -1709,6 +1709,11 @@
   async function chooseOwnedInstance(side,text,list){
     if(!list.length)return null;
     if(side==='player')return await chooseInstances(text,list);
+    if(cpuPhalanxActive()){
+      if(/裏向きにする.*エサ/.test(String(text)))return cpuCounterFlip(list);
+      if(String(text).includes('手札に戻すエサの虫'))return cpuPhalanxRecovery(list);
+      if(String(text).includes('場に出す虫')&&list.every(cpuPhalanxCard))return cpuPhalanxPick(list);
+    }
     if(cpuCounterDevActive()&&/裏向きにする.*エサ/.test(String(text)))return cpuCounterFlip(list);
     if(cpuArmyDevActive()){
       if(String(text).includes('エサにする手札'))return cpuArmyBait(list);
@@ -4894,7 +4899,7 @@
         }
       }
 
-      if(cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive()||cpuCounterDevActive()){
+      if(cpuPhalanxActive()||cpuKingActive()||cpuMimicDevActive()||cpuArmyDevActive()||cpuAquaticBossActive()||cpuHercDevActive()||cpuSumatraActive()||cpuBeeDevActive()||cpuCounterDevActive()){
         const shot=await cpuKingFindShot();
         if(shot){const prev=cpuKingShotProbe;cpuKingShotProbe=true;try{acted=await cpuExecuteDeepSearchAction(shot);}finally{cpuKingShotProbe=prev;}if(acted){render();continue;}}
       }
@@ -4965,6 +4970,12 @@
 
   function canUseHandCardCPU(inst){
     if(!canUseHandCard('cpu',inst))return false;
+    if(cpuPhalanxActive()){
+      const e=def(inst).effect;
+      if(e==='baitToHand'&&!cpuPhalanxRecovery())return false;
+      if(e==='destroyOpponent'&&!cpuPhalanxRemovalUseful()&&!cpuKingShotProbe)return false;
+      if(e==='allAttack500'&&!cpuArmyBuffUseful()&&!cpuKingShotProbe)return false;
+    }
     if(cpuCounterDevActive()&&def(inst).effect==='silkwormGag'&&!cpuCounterGagUseful())return false;
     if((cpuCounterDevActive()||cpuAquaticBossActive())&&def(inst).effect==='bloodPact'&&!cpuAquaticBloodTargets(inst).length)return false;
     if(cpuArmyDevActive()&&def(inst).effect==='allAttack500'&&!cpuArmyBuffUseful()&&!cpuKingShotProbe)return false;
@@ -5719,6 +5730,88 @@
     if(flash&&cpuParadiseTempTarget(faceUpBait('cpu'),s.cost-effectiveCardCost('cpu',flash)))return await playCardFromHand('cpu',flash);
     return false;
   }
+  function cpuPhalanxActive(){return currentCpuDifficulty()==='veryStrong'&&cpuDeckArchetype()==='phalanx';}
+  function cpuPhalanxCard(x){return def(x)?.passive?.type==='phalanx';}
+  function cpuPhalanxBlue(){return faceUpBait('cpu').filter(x=>def(x).type==='insect'&&baitCardColor(x)==='blue').length;}
+  function cpuPhalanxPartners(x,hand=state.cpu.hand){
+    if(!cpuPhalanxCard(x)||passiveOfInst(x)?.type!=='phalanx')return [];
+    return hand.filter(y=>y.uid!==x.uid&&cpuPhalanxCard(y)&&def(y).cost<=def(x).cost);
+  }
+  function cpuPhalanxBodyValue(x){
+    const c=def(x),damage=cpuMaxPrintedAttack(c);
+    return c.hp/120+damage/70+c.cost*1.1+(fieldActive('player').some(t=>damage*weaknessMultiplier(c.color,effectiveColor(t))>=maxHp(t)-t.damage)?7:0);
+  }
+  function cpuPhalanxPick(list){return [...list].sort((a,b)=>cpuPhalanxBodyValue(b)-cpuPhalanxBodyValue(a))[0]||null;}
+  function cpuPhalanxPairValue(hand,budget){
+    let best=0;
+    for(const x of hand.filter(cpuPhalanxCard)){
+      if(effectiveCardCost('cpu',x)>budget)continue;
+      const partner=cpuPhalanxPick(cpuPhalanxPartners(x,hand));
+      if(partner)best=Math.max(best,cpuPhalanxBodyValue(x)+cpuPhalanxBodyValue(partner));
+    }
+    return best;
+  }
+  function cpuPhalanxBait(hand){
+    const s=state.cpu,n=s.bait.length,blue=cpuPhalanxBlue(),opp=fieldActive('player'),own=fieldActive('cpu');
+    const pairs=hand.filter(cpuPhalanxCard).length,emergency=s.territory.length<=2||opp.length>=own.length+2;
+    const rank=x=>{
+      const c=def(x),rest=hand.filter(y=>y.uid!==x.uid),dup=hand.filter(y=>y.cardId===x.cardId).length;
+      let v=cpuCardKeepValueBase(x);
+      if(c.type==='insect'&&c.color==='blue')v-=blue<4?(blue%2?14:10):blue<6?5:0;
+      if(cpuPhalanxCard(x)){
+        v+=pairs<=2?36:pairs===3?18:10;
+        v+=(c.cost===6?10:0);
+        if(cpuPhalanxPairValue(hand,n+1)>cpuPhalanxPairValue(rest,n+1))v+=22;
+        if(n<3&&c.cost>n+2&&pairs>=3)v-=10;
+      }
+      if(c.passive?.type==='flyOut')v-=12;
+      if(c.id===829)v+=n<3?14:7;
+      if(c.passive?.type==='aquaticCost')v+=emergency?16:blue>=2?9:3;
+      if(c.effect==='destroyOpponent')v+=dup===1?24:12;
+      if(c.effect==='baitToHand')v+=faceUpBait('cpu').some(cpuPhalanxCard)?17:0;
+      if(c.effect==='allAttack500')v+=own.length>=2?17:4;
+      if(dup>1&&!cpuPhalanxCard(x))v-=4;
+      return v;
+    };
+    const best=[...hand].sort((a,b)=>rank(a)-rank(b))[0];if(!best)return null;
+    if(n<3)return best;
+    if(n>=6)return rank(best)<5&&hand.length>=4?best:null;
+    if(n>=4&&rank(best)>23&&hand.length<=2&&cpuPhalanxPairValue(hand,n)>0)return null;
+    return best;
+  }
+  function cpuPhalanxRecovery(list=faceUpBait('cpu')){
+    const s=state.cpu,hand=s.hand;
+    if(s.bait.length<4)return null;
+    return cpuPhalanxPick(list.filter(x=>cpuPhalanxCard(x)&&hand.some(y=>cpuPhalanxCard(y)&&passiveOfInst(y)?.type==='phalanx'&&effectiveCardCost('cpu',y)<=s.cost&&def(y).cost>=def(x).cost)&&cpuPhalanxPairValue([...hand,x],s.cost)>cpuPhalanxPairValue(hand,s.cost)+5));
+  }
+  function cpuPhalanxRemovalTargets(){
+    const shield=faceUpBait('player').some(x=>def(x).effect==='stinkShieldArmor');
+    return spellTargetCandidates('cpu','player').filter(t=>!spellDamageDestroyImmune('player',t)&&!hasAttachment(t,'substituteArmor')&&!(shield&&t.attachments.some(a=>def(a).name.includes('甲冑'))));
+  }
+  function cpuPhalanxReadyDamage(t){
+    return fieldActive('cpu').filter(fc=>canAttackSide('cpu',fc)).reduce((v,fc)=>v+Math.max(0,...availableAttacks('cpu',fc).filter(a=>usableAttack('cpu',fc,a)&&attackTargetsForTechnique('cpu',a).includes(t)).map(a=>cpuColorDevDamage(fc,a,t))),0);
+  }
+  function cpuPhalanxRemovalUseful(){
+    const ts=cpuPhalanxRemovalTargets(),s=state.cpu;
+    return ts.some(t=>{
+      const hp=maxHp(t)-t.damage,ready=cpuPhalanxReadyDamage(t),danger=cpuFieldThreat(t,'player'),p=passiveOfField(t)?.type;
+      return (ts.length===1&&fieldActive('player').length===1&&state.player.territory.length===0&&cpuReadyAttackCount()>0)||(ready<hp&&(hp>=1200||danger>=15||p==='silenceAll'||p==='colony'||s.territory.length<=1));
+    });
+  }
+  function cpuPhalanxActionBonus(x){
+    const c=def(x),s=state.cpu;
+    if(cpuPhalanxCard(x)){
+      const partner=cpuPhalanxPick(cpuPhalanxPartners(x));
+      if(partner)return 18+cpuPhalanxBodyValue(partner)*.8;
+      const potential=s.hand.some(y=>y.uid!==x.uid&&cpuPhalanxCard(y)&&def(y).cost>=c.cost&&effectiveCardCost('cpu',y)>s.cost);
+      return potential&&s.territory.length>2&&fieldActive('cpu').length?-14:0;
+    }
+    if(c.id===829&&faceUpBait('player').some(y=>def(y).passive?.type==='emperorBait'))return 20;
+    if(c.passive?.type==='aquaticCost')return Math.max(0,c.cost-effectiveCardCost('cpu',x))*3;
+    if(c.effect==='baitToHand')return cpuPhalanxRecovery()?20:-30;
+    if(c.effect==='allAttack500')return cpuArmyBuffUseful()?25:0;
+    return 0;
+  }
   function cpuDeckArchetype(){
     const key=state?.cpu?.deckKey||'';
     if(key==='metaArmyAnt')return 'armyAnt';
@@ -5732,6 +5825,7 @@
     if(key==='metaTermite')return 'termite';
     if(key==='metaKing')return 'king';
     if(key==='metaParadise')return 'paradise';
+    if(key==='metaPhalanx')return 'phalanx';
     return 'generic';
   }
   function cpuZoneHasName(side,name){
@@ -5867,7 +5961,7 @@
   }
   function cpuResourceTarget(){
     const arch=cpuDeckArchetype();
-    const defaults={bee:6,colorCounter:5,sumatra:6,hercules:6,armyAnt:5,colorBlessing:5,aquatic:4,mimicAggro:4,termite:3,paradise:6,generic:5};
+    const defaults={bee:6,colorCounter:5,sumatra:6,hercules:6,armyAnt:5,colorBlessing:5,aquatic:4,mimicAggro:4,termite:3,paradise:6,phalanx:6,generic:5};
     return Math.max(2,Math.min(7,Math.round(cpuPolicyValue('resourceTarget',defaults[arch]??5))));
   }
   function cpuAceNames(){
@@ -6752,8 +6846,10 @@
   }
   function cpuHardRemovalTarget(targets,preferBottomDeck=false){
     if(!targets?.length)return null;
+    if(cpuPhalanxActive()&&!preferBottomDeck){const legal=cpuPhalanxRemovalTargets().filter(x=>targets.includes(x));if(legal.length)targets=legal;else return null;}
     const score=fc=>{
       let v=cpuFieldThreat(fc,'player')*cpuPolicyValue('removalWeight',1);
+      if(cpuPhalanxActive()&&cpuPhalanxReadyDamage(fc)>=maxHp(fc)-fc.damage)v-=25;
       if(preferBottomDeck&&cpuHasDeathTrigger(fc))v+=16;
       const p=passiveOfField(fc);
       if(p?.type==='taunt'||p?.type==='pollen')v+=10;
@@ -6844,6 +6940,7 @@
     const c=def(inst),arch=cpuDeckArchetype();
     if(!c)return 0;
     let b=0;
+    if(arch==='phalanx')return cpuPhalanxActive()?cpuPhalanxActionBonus(inst):0;
     if(arch==='armyAnt'){
       const links=fieldActive('cpu').filter(fc=>passiveOfField(fc)?.type==='militaryLink').length;
       const ants=fieldActive('cpu').filter(fc=>/アリ/.test(fieldDef(fc).name||'')).length;
@@ -7092,6 +7189,7 @@
   }
 
   function chooseBaitCPUSmart(hand,mode){
+    if(cpuPhalanxActive())return cpuPhalanxBait(hand);
     if(cpuParadiseActive())return cpuParadiseBait(hand);
     if(mode==='veryStrong'&&cpuArmyDevActive())return cpuArmyBait(hand);
     if(mode==='veryStrong'&&cpuMimicDevActive())return cpuMimicBait(hand);
@@ -7443,12 +7541,13 @@
     return Object.values(ids).filter(id=>cards[id]).sort((a,b)=>a-b);
   }
   function cpuOpponentSignals(st=state){
-    const scores={metaColorBlessing:0,metaKing:0,metaAquatic:0,metaSumatra3Color:0,metaArmyAnt:0,metaBee:0,metaTermite:0,metaMimicAggro:0,metaHercules:0,metaColorCounter:0};
+    const scores={metaColorBlessing:0,metaKing:0,metaAquatic:0,metaSumatra3Color:0,metaArmyAnt:0,metaBee:0,metaTermite:0,metaMimicAggro:0,metaHercules:0,metaColorCounter:0,metaPhalanx:0};
     for(const id of cpuOpponentEvidence(st)){
       const c=cards[id],p=c.passive?.type;
       if(p==='colorBlessing'){scores.metaColorBlessing+=id===719?5:2;scores.metaSumatra3Color+=1;}
       if(p==='emperorBait'||p==='king')scores.metaKing+=6;
-      if(p==='aquaticCost'||p==='sapCost')scores.metaAquatic+=5;
+      if(p==='aquaticCost'||p==='sapCost'){scores.metaAquatic+=5;scores.metaPhalanx+=1;}
+      if(p==='phalanx')scores.metaPhalanx+=8;
       if(p==='sumatraNature')scores.metaSumatra3Color+=8;
       if(p==='militaryLink')scores.metaArmyAnt+=6;
       if(id===701)scores.metaBee+=8;else if([703,702].includes(id))scores.metaBee+=3;
@@ -7676,7 +7775,7 @@
     const resourceNeed=baitGap?-(baitGap*2.3):Math.min(4,state.cpu.bait.length-target)*.35;
 
     return (cpuField-oppField)*2.7+territory+resources+hand+pressure+protection+resourceNeed+colorDev+(cpuTermiteActive()?cpuTermiteEvaluation():0)+(cpuKingActive()?cpuKingEvaluation():0)+(cpuMimicDevActive()?cpuMimicEvaluation():0)+(cpuArmyDevActive()?cpuArmyEvaluation():0)+
-      cpuSearchFutureCpuHandValue()-cpuSearchOpponentHandRisk()*.52+(cpuParadiseActive()?cpuParadiseSilkBoardValue()+fieldActive('cpu').reduce((v,fc)=>v+(cpuParadiseAdult(fc.inst)?18:0)-(fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor')?cpuFieldThreat(fc,'cpu')*2:0),0):0);
+      cpuSearchFutureCpuHandValue()-cpuSearchOpponentHandRisk()*.52+(cpuPhalanxActive()?Math.min(6,cpuPhalanxBlue())*2.8+cpuPhalanxPairValue(state.cpu.hand,Math.min(6,state.cpu.bait.length+1))*.25:0)+(cpuParadiseActive()?cpuParadiseSilkBoardValue()+fieldActive('cpu').reduce((v,fc)=>v+(cpuParadiseAdult(fc.inst)?18:0)-(fc.temporaryDestroyTurn===state.turnSeq&&!hasAttachment(fc,'substituteArmor')?cpuFieldThreat(fc,'cpu')*2:0),0):0);
   }
   function cpuSearchActionKey(a){
     return [a.kind,a.uid??'',a.attackIndex??'',a.targetUid??''].join(':');
@@ -8056,6 +8155,7 @@
     }
   }
   async function cpuDeepSearchChooseBait(hand){
+    if(cpuPhalanxActive())return cpuPhalanxBait(hand);
     if(cpuParadiseActive())return cpuParadiseBait(hand);
     if(cpuArmyDevActive())return cpuArmyBait(hand);
     if(cpuMimicDevActive())return cpuMimicBait(hand);

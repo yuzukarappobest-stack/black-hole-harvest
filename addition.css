@@ -131,6 +131,27 @@ body {
   font: inherit;
 }
 
+.kumo-strip-toggle {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: .83rem;
+  white-space: nowrap;
+}
+
+.kumo-strip-toggle[aria-pressed="true"] {
+  border-color: var(--blue-dark);
+  background: var(--blue-dark);
+  color: #ffffff;
+}
+
+.number-strip[hidden] {
+  display: none;
+}
+
 .number-strip p {
   margin: 0 0 5px;
   font-size: .82rem;

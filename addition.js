@@ -25,6 +25,31 @@ const LESSON_CONFIG = {
 const kumoMode = new URLSearchParams(window.location.search).get("mode") === "kumo";
 const kumoAddend = document.getElementById("kumoAddend");
 const kumoCourses = new Map();
+const numberStrip = document.getElementById("numberStrip");
+const kumoStripToggle = document.getElementById("kumoStripToggle");
+const KUMO_STRIP_KEY = "additionKumoNumberStripVisible";
+
+function setKumoStripVisible(visible, save = false) {
+  numberStrip.hidden = !visible;
+  kumoStripToggle.textContent = visible ? "かずのおび ON" : "かずのおび OFF";
+  kumoStripToggle.setAttribute("aria-pressed", String(visible));
+  if (save) {
+    try {
+      localStorage.setItem(KUMO_STRIP_KEY, String(visible));
+    } catch (_) {
+      // Keep the toggle usable even when storage is unavailable.
+    }
+    resizeScratch(true);
+  }
+}
+
+function getKumoStripPreference() {
+  try {
+    return localStorage.getItem(KUMO_STRIP_KEY) !== "false";
+  } catch (_) {
+    return true;
+  }
+}
 const levelTabs = [...document.querySelectorAll(".mode-button")];
 const additionExercise = document.getElementById("additionExercise");
 const problemText = document.getElementById("problemText");
@@ -254,16 +279,27 @@ function enforceRewardTokenOnRestore() {
 }
 
 
-function resizeScratch() {
+function resizeScratch(preserve = false) {
   const rect = scratchCanvas.getBoundingClientRect();
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  scratchCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
-  scratchCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  const width = Math.max(1, Math.floor(rect.width * dpr));
+  const height = Math.max(1, Math.floor(rect.height * dpr));
+  let previous = null;
+  if (preserve === true) {
+    if (scratchCanvas.width === width && scratchCanvas.height === height) return;
+    previous = document.createElement("canvas");
+    previous.width = scratchCanvas.width;
+    previous.height = scratchCanvas.height;
+    previous.getContext("2d").drawImage(scratchCanvas, 0, 0);
+  }
+  scratchCanvas.width = width;
+  scratchCanvas.height = height;
   scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   scratchCtx.lineCap = "round";
   scratchCtx.lineJoin = "round";
   scratchCtx.lineWidth = 5;
   scratchCtx.strokeStyle = "#071b35";
+  if (previous) scratchCtx.drawImage(previous, 0, 0, width / dpr, height / dpr);
 }
 
 function clearScratch() {
@@ -462,7 +498,8 @@ if (kumoMode) {
   document.title = title.textContent;
   document.getElementById("additionTabs").hidden = true;
   document.getElementById("kumoCourse").hidden = false;
-  document.getElementById("numberStrip").hidden = false;
+  setKumoStripVisible(getKumoStripPreference());
+  bindAppButton(kumoStripToggle, () => setKumoStripVisible(numberStrip.hidden, true));
   additionExercise.removeAttribute("role");
   additionExercise.removeAttribute("aria-labelledby");
   kumoAddend.addEventListener("change", () => {

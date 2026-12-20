@@ -7,7 +7,7 @@
     <script src="page-gestures.js?v=1"></script>
     <meta name="theme-color" content="#f7fbff">
     <title>たし算 れんしゅう</title>
-    <link rel="stylesheet" href="addition.css?v=6">
+    <link rel="stylesheet" href="addition.css?v=7">
   </head>
   <body>
     <main class="math-app">
@@ -33,8 +33,8 @@
           </button>
         </div>
 
-        <label id="kumoCourse" class="kumo-course" hidden>
-          なにを たす？
+        <div id="kumoCourse" class="kumo-course" hidden>
+          <label for="kumoAddend">なにを たす？</label>
           <select id="kumoAddend">
             <option value="1">たす1</option>
             <option value="2">たす2</option>
@@ -46,7 +46,8 @@
             <option value="8">たす8</option>
             <option value="9">たす9</option>
           </select>
-        </label>
+          <button id="kumoStripToggle" class="kumo-strip-toggle" type="button" aria-controls="numberStrip" aria-pressed="true">かずのおび ON</button>
+        </div>
 
         <div id="additionExercise" class="exercise-panel" role="tabpanel" aria-labelledby="level1Tab">
           <section class="problem-card" aria-live="polite">
@@ -122,6 +123,6 @@
       </section>
     </main>
 
-    <script src="addition.js?v=19"></script>
+    <script src="addition.js?v=20"></script>
   </body>
 </html>

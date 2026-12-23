@@ -2575,7 +2575,8 @@
       }else use=await confirmYesNo('＜霊体＞で縄張りを2枚引き、破壊を防ぎますか？','霊体');
     }else{
       if(hasArmor){consumeArmorSynchronously(side,fc);return 'prevented';}
-      use=sideObj(side).territory.length>=3;
+      // Never spend territory on spirit recovery that cannot prevent lethal persistent damage.
+      use=(fc.persistentDamage||0)<maxHp(fc)&&sideObj(side).territory.length>=3;
     }
     if(!use)return 'declined';
     await takeTerritory(side,false,{effectDraw:true,forceDraw:true,spiritDraw:true});
